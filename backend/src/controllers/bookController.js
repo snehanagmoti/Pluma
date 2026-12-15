@@ -6,8 +6,10 @@ const redisClient = require("../config/redis");
 const { emitEvent } = require("../config/kafka");
 const { createNotification } = require("../utils/notifications");
 const Interaction = require("../models/Interaction");
+const Chapter = require("../models/Chapter");
+const { buildChapterDocs, getOutline, deleteChaptersForBooks } = require("../services/chapterService");
 
-const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "chapters", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
+const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
 // Listing pages render cards; never ship chapter text, Story Bible, planning or
 // canvas data, or comment threads for a page of 24-48 books.
 const LIST_EXCLUDED_FIELDS = "-chapters -storyContext -planningBoard -storyCanvas -relationshipMatrix -comments";
@@ -24,7 +26,6 @@ const safeBookPayload = body => {
   if (Object.prototype.hasOwnProperty.call(value, "desc")) value.desc = String(value.desc || "").trim().slice(0, 5000);
   if (Object.prototype.hasOwnProperty.call(value, "genres")) value.genres = normalizeGenres(value.genres);
   if (Object.prototype.hasOwnProperty.call(value, "cover")) value.cover = String(value.cover || "").trim().slice(0, 1500);
-  if (Object.prototype.hasOwnProperty.call(value, "chapters")) value.chapters = Array.isArray(value.chapters) ? value.chapters.slice(0, 500) : [];
   return value;
 };
 
@@ -42,9 +43,18 @@ const createBook = async (req, res) => {
       privacy: isDraft ? "private" : (payload.privacy || "public"),
       status: isDraft ? "draft" : "published",
       publishedAt: isDraft ? null : new Date(),
-      chapters: payload.chapters?.length ? payload.chapters : [{ title: "Chapter 1", content: "" }],
     });
+    const initial = Array.isArray(req.body.chapters) && req.body.chapters.length ? req.body.chapters : [{ title: "Chapter 1", content: "" }];
+    const chapterDocs = buildChapterDocs(newBook._id, initial);
+    newBook.chapterCount = chapterDocs.length;
     const savedBook = await newBook.save();
+    let chapters;
+    try {
+      chapters = await Chapter.insertMany(chapterDocs);
+    } catch (err) {
+      await Book.deleteOne({ _id: savedBook._id }).catch(() => undefined);
+      throw err;
+    }
 
     // Invalidate Redis caches
     if (redisClient.status === "ready") {
@@ -54,7 +64,7 @@ const createBook = async (req, res) => {
     // Emit Kafka Event
     emitEvent("book.created", { bookId: savedBook._id, userId: req.user.id });
 
-    res.status(201).json(savedBook);
+    res.status(201).json({ ...savedBook.toObject(), chapters: chapters.map(c => ({ _id: c._id, title: c.title, order: c.order, wordCount: c.wordCount, version: c.version })) });
   } catch (err) {
     logger.error({ err }, "Create book error");
     res.status(500).json({ message: "Failed to create book" });
@@ -65,7 +75,7 @@ const createBook = async (req, res) => {
 const getMyBooks = async (req, res) => {
   try {
     const books = await Book.find({ userId: req.user.id })
-      .select("title desc genres cover privacy status chapters updatedAt planningBoard")
+      .select("title desc genres cover privacy status chapterCount updatedAt planningBoard")
       .sort({ updatedAt: -1 })
       .lean();
     res.status(200).json(books);
@@ -205,11 +215,15 @@ const getBook = async (req, res) => {
       }
     }
 
-    const book = await Book.findById(req.params.id).lean();
+    const book = await Book.findById(req.params.id).select("-chapters").lean();
     if (!book) return res.status(404).json({ message: "Book not found" });
     if (book.privacy === "private" && book.userId !== req.user.id) {
       return res.status(403).json({ message: "This book is private" });
     }
+
+    // The book response carries the chapter outline only; chapter text is
+    // fetched one chapter at a time from /books/:id/chapters/:chapterId.
+    if (book.privacy === "public" || book.userId === req.user.id) book.chapters = await getOutline(book._id);
 
     // Increment views
     Book.findByIdAndUpdate(req.params.id, { $inc: { views: 1 } }).exec().catch(() => undefined);
@@ -264,6 +278,7 @@ const deleteBook = async (req, res) => {
     }
 
     await Book.findByIdAndDelete(req.params.id);
+    await deleteChaptersForBooks([req.params.id]);
 
     if (redisClient.status === "ready") {
       await redisClient.del(`book:${req.params.id}`);

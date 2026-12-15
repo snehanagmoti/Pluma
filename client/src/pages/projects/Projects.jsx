@@ -67,7 +67,7 @@ export default function Projects() {
                 <div className="projectMeta"><span className={`projectStatus projectStatus-${project.status || "draft"}`}>{project.status || (project.privacy === "public" ? "published" : "draft")}</span><time>{new Date(project.updatedAt).toLocaleDateString()}</time></div>
                 <h2>{project.title || "Untitled story"}</h2>
                 <p>{project.desc || "A blank page ready for its first unforgettable line."}</p>
-                <small>{project.chapters?.length || 1} {(project.chapters?.length || 1) === 1 ? "chapter" : "chapters"}</small>
+                <small>{project.chapterCount || 1} {(project.chapterCount || 1) === 1 ? "chapter" : "chapters"}</small>
                 <div className="projectActions">
                   <button onClick={() => navigate(`/write/${project._id}`)}><FaPen /> Write</button>
                   <button onClick={() => navigate(`/planning/${project._id}`)}><FaColumns /> Plan</button>

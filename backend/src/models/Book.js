@@ -84,14 +84,10 @@ const BookSchema = new mongoose.Schema(
       index: true,
     },
     publishedAt: { type: Date, default: null },
-    chapters: [
-      {
-        title: { type: String, required: true },
-        content: { type: String, default: "" },
-        summary: { type: String, default: "" }, // AI-generated chapter summary for RAG
-        createdAt: { type: Date, default: Date.now },
-      },
-    ],
+    // Chapters live in their own collection (models/Chapter.js); this count
+    // is kept in step by the chapter endpoints so cards and progress
+    // tracking never need to touch chapter text.
+    chapterCount: { type: Number, default: 0, min: 0 },
     // Story Bible / Lore Memory — used by RAG for context-aware AI writing
     storyContext: {
       characters: [

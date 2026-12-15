@@ -1,5 +1,6 @@
 // src/controllers/userController.js
 const logger = require("../utils/logger");
+const { deleteChaptersForBooks } = require("../services/chapterService");
 const { invalidateRecommendations } = require("../services/recommendationService");
 const { revokeAllSessions, clearAuthCookies } = require("../services/sessionService");
 const User = require("../models/User");
@@ -71,7 +72,9 @@ const deleteUser = async (req, res) => {
   try {
     const conversations = await Conversation.find({ participants: req.params.id }).select("_id").lean();
     const conversationIds = conversations.map(item => item._id);
+    const ownBooks = await Book.find({ userId: req.params.id }).select("_id").lean();
     await Promise.all([
+      deleteChaptersForBooks(ownBooks.map(book => book._id)),
       Book.deleteMany({ userId: req.params.id }),
       Message.deleteMany({ $or: [{ conversation: { $in: conversationIds } }, { sender: req.params.id }] }),
       Conversation.deleteMany({ _id: { $in: conversationIds } }),

@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 const Book = require("./src/models/Book");
+const Chapter = require("./src/models/Chapter");
+const { buildChapterDocs } = require("./src/services/chapterService");
 const { assertSafeTarget } = require("./scripts/assertSafeTarget");
 
 dotenv.config();
@@ -145,11 +147,12 @@ mongoose
     console.log("DB Connected. Seeding...");
 
     // Clear old data safely (removes everything to ensure clean state)
-    await Book.deleteMany({});
+    await Promise.all([Book.deleteMany({}), Chapter.deleteMany({})]);
     console.log("Old data cleared.");
 
     // Insert new rich data
-    await Book.insertMany(dummyBooks);
+    const inserted = await Book.insertMany(dummyBooks.map(({ chapters, ...book }) => ({ ...book, chapterCount: chapters.length })));
+    await Chapter.insertMany(inserted.flatMap((book, i) => buildChapterDocs(book._id, dummyBooks[i].chapters)));
     console.log(`✅ Successfully seeded ${dummyBooks.length} books!`);
 
     process.exit();
