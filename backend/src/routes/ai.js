@@ -32,7 +32,7 @@ const {
   updateAiSettings,
   getAiSettings,
   testAiSettings,
-} = require("../controllers/aiController");
+} = require("../controllers/ai");
 
 // Resolve the user before applying the per-user AI budget.
 router.use(verifyToken, createRateLimiter(20, 60), (req, res, next) => {
