@@ -96,6 +96,12 @@ const startWorker = ({ concurrency = Number(process.env.JOBS_CONCURRENCY) || 5 }
   return worker;
 };
 
+// Job counts by state for metrics (durable mode only).
+const counts = async () => {
+  if (!durable() || !queue) return { inline_running: inlineRuns.size };
+  return queue.getJobCounts("waiting", "active", "delayed", "failed");
+};
+
 // Waits for in-process jobs (tests, graceful shutdown).
 const drainInline = () => Promise.allSettled([...inlineRuns]);
 
@@ -108,4 +114,4 @@ const close = async () => {
   queue = null;
 };
 
-module.exports = { enqueue, startWorker, drainInline, close, QUEUE_NAME };
+module.exports = { enqueue, startWorker, drainInline, close, counts, QUEUE_NAME };

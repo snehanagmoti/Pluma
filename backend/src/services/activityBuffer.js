@@ -76,4 +76,6 @@ const stop = async () => {
   await flush();
 };
 
-module.exports = { recordView, recordInteraction, flush, start, stop };
+const pending = () => ({ views: views.size, interactions: interactions.length });
+
+module.exports = { recordView, recordInteraction, flush, start, stop, pending };

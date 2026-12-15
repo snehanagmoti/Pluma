@@ -19,6 +19,8 @@ const { resolveAllowedOrigins, isAllowedOrigin } = require("./config/origins");
 const realtime = require("./realtime");
 const jobs = require("./jobs/queue");
 const activity = require("./services/activityBuffer");
+const { httpMetrics, metricsHandler } = require("./observability/metrics");
+require("./observability/gauges");
 
 const bookRoute = require("./routes/books");
 const userRoute = require("./routes/users");
@@ -74,6 +76,7 @@ const createApp = (config = loadEnv()) => {
   // in front of us; otherwise clients could spoof their IP.
   app.set("trust proxy", config.TRUST_PROXY);
 
+  app.use(httpMetrics());
   app.use(pinoHttp({
     logger,
     genReqId(req, res) {
@@ -83,7 +86,7 @@ const createApp = (config = loadEnv()) => {
       return id;
     },
     customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
-    autoLogging: { ignore: req => req.url.startsWith("/health") },
+    autoLogging: { ignore: req => req.url.startsWith("/health") || req.url === "/metrics" },
     serializers: { req: req => ({ id: req.id, method: req.method, url: req.url }), res: res => ({ statusCode: res.statusCode }) },
   }));
 
@@ -126,6 +129,7 @@ const createApp = (config = loadEnv()) => {
   app.use("/api/recommendations", recommendationRoute);
 
   app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
+  app.get("/metrics", metricsHandler(config));
   app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
   app.get("/health/ready", (req, res) => {
     const databaseReady = mongoose.connection.readyState === 1;

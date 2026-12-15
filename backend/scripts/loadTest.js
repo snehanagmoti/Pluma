@@ -10,6 +10,10 @@
 // made as a random seeded user, so per-user rate limits behave as they would
 // with real traffic. Raise API_RATE_LIMIT_PER_MIN on the server if a single
 // user is expected to exceed 300 requests a minute in your scenario.
+//
+// Latency budget: pass --p99 <ms> (and optionally --p50 <ms>) to make the run
+// fail when the measured percentile is over budget, e.g. before a release:
+//   npm run loadtest -- --duration 30 --p50 150 --p99 800
 require("dotenv").config({ quiet: true });
 const autocannon = require("autocannon");
 const jwt = require("jsonwebtoken");
@@ -24,8 +28,12 @@ const BASE = args.url || "http://localhost:5000";
 const CONNECTIONS = Number(args.connections) || 50;
 const DURATION = Number(args.duration) || 30;
 
+const sample = { books: [], chapters: [] };
+const pickFrom = list => list[Math.floor(Math.random() * list.length)];
 const SCENARIOS = [
   { weight: 4, path: () => "/api/recommendations?limit=24" },
+  { weight: 3, path: () => `/api/books/${pickFrom(sample.books)}` },
+  { weight: 2, path: () => { const [book, chapter] = pickFrom(sample.chapters); return `/api/books/${book}/chapters/${chapter}`; } },
   { weight: 3, path: () => `/api/books/all?page=${1 + Math.floor(Math.random() * 20)}&limit=24` },
   { weight: 2, path: () => "/api/library" },
   { weight: 1, path: () => "/api/recommendations?mode=trending&limit=24" },
@@ -44,7 +52,14 @@ const run = async () => {
   await mongoose.connect(process.env.MONGO_URI);
   const users = await mongoose.connection.db.collection("users")
     .find({ email: /@seed\.pluma\.test$/ }, { projection: { _id: 1 } }).limit(5000).toArray();
+  const books = await mongoose.connection.db.collection("books")
+    .aggregate([{ $match: { privacy: "public", status: "published" } }, { $sample: { size: 2000 } }, { $project: { _id: 1 } }]).toArray();
+  sample.books = books.map(b => String(b._id));
+  const chapters = await mongoose.connection.db.collection("chapters")
+    .find({ book: { $in: books.slice(0, 500).map(b => b._id) } }, { projection: { _id: 1, book: 1 } }).limit(2000).toArray();
+  sample.chapters = chapters.map(c => [String(c.book), String(c._id)]);
   await mongoose.disconnect();
+  if (!sample.books.length || !sample.chapters.length) throw new Error("No seeded books/chapters found. Run: npm run seed:scale");
   if (!users.length) throw new Error("No seeded users found. Run: npm run seed:scale");
   const tokens = users.map(u => jwt.sign({ id: String(u._id), isAdmin: false }, process.env.JWT_SECRET, { expiresIn: "1h" }));
   console.log(`Load testing ${BASE} with ${CONNECTIONS} connections for ${DURATION}s as ${tokens.length} users`);
@@ -68,6 +83,13 @@ const run = async () => {
     console.log(`Latency (ms)  p50 ${result.latency.p50}  p90 ${result.latency.p90}  p99 ${result.latency.p99}  max ${result.latency.max}`);
     console.log(`Errors ${result.errors}  timeouts ${result.timeouts}  non-2xx ${nonOk}`);
     if (result.errors || result.timeouts) process.exitCode = 1;
+    for (const percentile of ["p50", "p99"]) {
+      const budget = Number(args[percentile]);
+      if (budget && result.latency[percentile] > budget) {
+        console.log(`Over budget: ${percentile} ${result.latency[percentile]}ms > ${budget}ms`);
+        process.exitCode = 1;
+      }
+    }
   });
   autocannon.track(instance, { renderProgressBar: true, renderResultsTable: false });
 };
