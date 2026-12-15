@@ -7,6 +7,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { FaPlus, FaTrash, FaMagic, FaFeatherAlt, FaCheckCircle, FaUserFriends, FaGlobeAmericas, FaBookOpen, FaChartLine, FaComments, FaShieldAlt, FaMapMarkerAlt, FaColumns, FaCodeBranch, FaHeadphones, FaPlay, FaStop } from "react-icons/fa";
 import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdExplore, MdGroups, MdHighlight, MdHub, MdAlternateEmail } from "react-icons/md";
 import ReactQuill from "react-quill-new";
+import useChapterSync from "./useChapterSync";
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -121,7 +122,9 @@ export default function Write() {
   const quillRef = useRef(null);
   const audioContextRef = useRef(null);
   const soundNodesRef = useRef([]);
-  const projectLoadedRef = useRef(false);
+  const [projectReady, setProjectReady] = useState(false);
+  const chapterSync = useChapterSync({ bookId, chapters, setChapters, enabled: projectReady });
+  const { markSaved } = chapterSync;
 
   // Build the RAG payload to send with AI requests
   const buildRAGPayload = () => ({
@@ -205,13 +208,14 @@ export default function Write() {
 
   // The database is the source of truth; localStorage is only an emergency,
   // per-project recovery copy for offline/browser-crash protection.
+  // Book details (title, Story Bible, ...) save here; chapter text saves one
+  // chapter at a time through useChapterSync.
   useEffect(() => {
-    if (!bookId || !projectLoadedRef.current) return undefined;
+    if (!bookId || !projectReady) return undefined;
     const saveTimer = setTimeout(async () => {
-      const draft = { title, desc, genres, cover, chapters, privacy, storyContext };
-      localStorage.setItem(`pluma_draft_${bookId}`, JSON.stringify(draft));
+      const details = { title, desc, genres, cover, privacy, storyContext };
       try {
-        await API.put(`/books/${bookId}`, { ...draft, status: projectStatus });
+        await API.put(`/books/${bookId}`, { ...details, status: projectStatus });
         setSaveError("");
         setAutoSaved(true);
         setTimeout(() => setAutoSaved(false), 1800);
@@ -220,7 +224,28 @@ export default function Write() {
       }
     }, 1400);
     return () => clearTimeout(saveTimer);
-  }, [bookId, title, desc, genres, cover, chapters, privacy, projectStatus, storyContext]);
+  }, [bookId, projectReady, title, desc, genres, cover, privacy, projectStatus, storyContext]);
+
+  useEffect(() => {
+    if (!bookId || !projectReady) return undefined;
+    const backupTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(`pluma_draft_${bookId}`, JSON.stringify({ title, desc, genres, cover, chapters, privacy, storyContext, status: projectStatus }));
+      } catch (error) { /* storage full: the server copy is still authoritative */ }
+    }, 2000);
+    return () => clearTimeout(backupTimer);
+  }, [bookId, projectReady, title, desc, genres, cover, chapters, privacy, projectStatus, storyContext]);
+
+  useEffect(() => {
+    if (chapterSync.status === "saved") {
+      setSaveError("");
+      setAutoSaved(true);
+      const timer = setTimeout(() => setAutoSaved(false), 1800);
+      return () => clearTimeout(timer);
+    }
+    if (chapterSync.status === "error" && !chapterSync.conflict) setSaveError("Offline copy saved — cloud save will retry after your next edit.");
+    return undefined;
+  }, [chapterSync.status, chapterSync.conflict]);
 
   // Load the selected project. This is what lets each writer own many books.
   useEffect(() => {
@@ -229,7 +254,7 @@ export default function Write() {
       return undefined;
     }
     let active = true;
-    projectLoadedRef.current = false;
+    setProjectReady(false);
     setProjectLoading(true);
     const applyDraft = draft => {
       if (!active || !draft) return;
@@ -253,26 +278,31 @@ export default function Write() {
     };
     const loadProject = async () => {
       try {
-        const response = await API.get(`/books/${bookId}`);
-        applyDraft(response.data);
+        const [response, chapterResponse] = await Promise.all([
+          API.get(`/books/${bookId}`),
+          API.get(`/books/${bookId}/chapters`, { params: { content: 1 } }),
+        ]);
+        const loaded = chapterResponse.data.chapters || [];
+        applyDraft({ ...response.data, chapters: loaded });
+        markSaved(loaded);
       } catch (error) {
         const recovery = localStorage.getItem(`pluma_draft_${bookId}`);
         if (recovery) {
-          try { applyDraft(JSON.parse(recovery)); setSaveError("Recovered the browser backup; reconnect to save it to your account."); } catch (parseError) {}
+          try { applyDraft(JSON.parse(recovery)); setSaveError("Recovered the browser backup; reconnect to save it to your account."); } catch (parseError) { /* unreadable backup */ }
         } else if (active) {
           alert(error.response?.data?.message || "This writing project could not be opened.");
           navigate("/projects", { replace: true });
         }
       } finally {
         if (active) {
-          projectLoadedRef.current = true;
+          setProjectReady(true);
           setProjectLoading(false);
         }
       }
     };
     loadProject();
     return () => { active = false; };
-  }, [bookId, navigate]);
+  }, [bookId, navigate, markSaved]);
 
   useEffect(() => {
     const wovenScene = sessionStorage.getItem(`pluma_woven_scene_${bookId}`);
@@ -331,16 +361,30 @@ export default function Write() {
   // EXISTING HANDLERS (unchanged)
   // ═══════════════════════════════════════════════════════════
 
-  const handleAddChapter = () => {
-    setChapters([...chapters, { title: `Chapter ${chapters.length + 1}`, content: "", summary: "" }]);
-    setActiveChapterIdx(chapters.length);
+  const handleAddChapter = async () => {
+    try {
+      const res = await API.post(`/books/${bookId}/chapters`, { title: `Chapter ${chapters.length + 1}` });
+      const created = { ...res.data, content: res.data.content || "", summary: res.data.summary || "" };
+      chapterSync.trackSaved([created]);
+      setChapters(current => [...current, created]);
+      setActiveChapterIdx(chapters.length);
+    } catch (error) {
+      alert(error.response?.data?.message || "Could not add a chapter. Check your connection and try again.");
+    }
   };
 
-  const handleRemoveChapter = (idx) => {
+  const handleRemoveChapter = async (idx) => {
     if (chapters.length <= 1) return;
-    const updated = chapters.filter((_, i) => i !== idx);
-    setChapters(updated);
-    setActiveChapterIdx(Math.min(activeChapterIdx, updated.length - 1));
+    const target = chapters[idx];
+    if (!window.confirm(`Delete "${target.title || "this chapter"}"? This cannot be undone.`)) return;
+    try {
+      if (target._id) await API.delete(`/books/${bookId}/chapters/${target._id}`);
+      const updated = chapters.filter((_, i) => i !== idx);
+      setChapters(updated);
+      setActiveChapterIdx(Math.min(activeChapterIdx, updated.length - 1));
+    } catch (error) {
+      alert(error.response?.data?.message || "Could not delete the chapter.");
+    }
   };
 
   const handleChapterChange = (field, value) => {
@@ -422,7 +466,9 @@ export default function Write() {
     try {
       const res = await API.post("/ai/generate-story", storyForm);
       if (res.data.chapters && res.data.chapters.length > 0) {
-        setChapters(res.data.chapters.map(ch => ({ ...ch, summary: "" })));
+        const replaced = await API.put(`/books/${bookId}/chapters`, { chapters: res.data.chapters.map(ch => ({ title: ch.title, content: ch.content, summary: "" })) });
+        markSaved(replaced.data.chapters);
+        setChapters(replaced.data.chapters);
         setActiveChapterIdx(0);
         setShowStoryModal(false);
       }
@@ -446,13 +492,18 @@ export default function Write() {
 
     setPublishing(true);
     try {
+      const chaptersSaved = await chapterSync.flush();
+      if (!chaptersSaved || chapterSync.conflict) {
+        alert("Some chapters haven't saved yet. Resolve the save warning, then publish again.");
+        setPublishing(false);
+        return;
+      }
       await API.put(`/books/${bookId}`, {
         title,
         desc,
         genres,
         cover: cover || undefined,
         privacy,
-        chapters,
         storyContext,
         status: "published",
       });
@@ -979,6 +1030,13 @@ export default function Write() {
 
           {/* Left: Editor */}
           <div className="writeEditor">
+            {chapterSync.conflict && (
+              <div className="writeConflict" role="alert">
+                <span><strong>“{chapterSync.conflict.title}”</strong> was changed in another tab or device. Which version do you want to keep?</span>
+                <button onClick={chapterSync.keepMine}>Keep this tab's text</button>
+                <button onClick={chapterSync.takeTheirs}>Load the other version</button>
+              </div>
+            )}
             <div className="writeEditorHeader">
               <FaFeatherAlt className="writeHeaderIcon" />
               <h1 className="writeHeaderTitle">{title || "Untitled Story"}</h1>
@@ -989,6 +1047,7 @@ export default function Write() {
                   </span>
                 )}
                 {saveError && <span className="writeSaveError" title={saveError}>Cloud save paused</span>}
+                {chapterSync.status === "saving" && <span className="autoSaveIndicator">Saving…</span>}
                 <button className="writeQuickLink" onClick={() => navigate("/projects")} title="Open all writing projects">
                   <FaBookOpen /> Projects
                 </button>

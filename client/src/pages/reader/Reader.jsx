@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { FaArrowLeft, FaBars, FaChevronLeft, FaChevronRight, FaCompress, FaExpand, FaMoon, FaSun } from "react-icons/fa";
 import API from "../../config/axios";
 import SafeRichText from "../../components/safeRichText/SafeRichText";
+import useChapterText from "../../hooks/useChapterText";
 import "./Reader.css";
 
 export default function Reader() {
@@ -21,6 +22,8 @@ export default function Reader() {
   const [palette, setPalette] = useState(() => localStorage.getItem("pluma_reader_palette") || "paper");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const pendingScrollRef = useRef(0);
+  const chapterText = useChapterText(bookId, book?.chapters, chapterIndex);
 
   useEffect(() => {
     let active = true;
@@ -31,15 +34,23 @@ export default function Reader() {
         const saved = progressResponse.data.progress || {};
         setChapterIndex(Math.min(Math.max(0, saved.chapterIndex || 0), Math.max(0, (bookResponse.data.chapters?.length || 1) - 1)));
         setProgress(saved.scrollPercent || 0);
-        requestAnimationFrame(() => {
-          const root = contentRef.current;
-          if (root && saved.scrollPercent) root.scrollTop = ((root.scrollHeight - root.clientHeight) * saved.scrollPercent) / 100;
-        });
+        pendingScrollRef.current = saved.scrollPercent || 0;
       })
       .catch(requestError => setError(requestError.response?.data?.message || "This book could not be opened."))
       .finally(() => active && setLoading(false));
     return () => { active = false; clearTimeout(saveTimerRef.current); };
   }, [bookId]);
+
+  // Restore the saved scroll position once the chapter text has arrived.
+  useEffect(() => {
+    if (chapterText.loading || !pendingScrollRef.current) return;
+    const percent = pendingScrollRef.current;
+    pendingScrollRef.current = 0;
+    requestAnimationFrame(() => {
+      const root = contentRef.current;
+      if (root) root.scrollTop = ((root.scrollHeight - root.clientHeight) * percent) / 100;
+    });
+  }, [chapterText.loading, chapterText.id]);
 
   useEffect(() => {
     localStorage.setItem("pluma_reader_font", fontSize);
@@ -69,6 +80,7 @@ export default function Reader() {
     setChapterIndex(index);
     setProgress(0);
     setDrawerOpen(false);
+    pendingScrollRef.current = 0;
     if (contentRef.current) contentRef.current.scrollTop = 0;
     persistProgress(0, index);
   }, [book?.chapters, persistProgress]);
@@ -118,7 +130,11 @@ export default function Reader() {
       <article style={{ "--reader-size": `${fontSize}px`, "--reader-line": lineHeight, "--reader-measure": `${measure}px` }}>
         <p className="readerKicker">Chapter {chapterIndex + 1} of {book.chapters?.length || 1}</p>
         <h1>{chapter?.title || `Chapter ${chapterIndex + 1}`}</h1>
-        {chapter ? <SafeRichText html={chapter.content} className="readerText" /> : <p className="readerEmpty">This chapter is still waiting to be written.</p>}
+        {chapterText.loading
+          ? <p className="readerEmpty">Loading chapter…</p>
+          : chapterText.error
+            ? <p className="readerEmpty">{chapterText.error}</p>
+            : chapter && chapterText.content ? <SafeRichText html={chapterText.content} className="readerText" /> : <p className="readerEmpty">This chapter is still waiting to be written.</p>}
         <nav className="readerChapterNav">
           <button disabled={chapterIndex === 0} onClick={() => openChapter(chapterIndex - 1)}><FaChevronLeft /> Previous</button>
           <button disabled={chapterIndex >= (book.chapters?.length || 1) - 1} onClick={() => openChapter(chapterIndex + 1)}>Next <FaChevronRight /></button>

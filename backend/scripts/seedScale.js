@@ -73,6 +73,8 @@ const reset = async db => {
   const users = await db.collection("users").find({ email: { $regex: `@${SEED_DOMAIN.replace(/\./g, "\\.")}$` } }, { projection: { _id: 1 } }).toArray();
   const ids = users.map(u => u._id);
   const idStrings = ids.map(String);
+  const bookIds = (await db.collection("books").find({ userId: { $in: idStrings } }, { projection: { _id: 1 } }).toArray()).map(b => b._id);
+  await db.collection("chapters").deleteMany({ book: { $in: bookIds } });
   const results = await Promise.all([
     db.collection("books").deleteMany({ userId: { $in: idStrings } }),
     db.collection("libraryitems").deleteMany({ user: { $in: ids } }),
@@ -121,13 +123,20 @@ const run = async () => {
   await insertBatched(db.collection("users"), users, "users");
 
   const authors = users.slice(0, Math.max(1, Math.floor(USERS * AUTHOR_SHARE)));
+  const chapters = [];
   const books = Array.from({ length: BOOKS }, () => {
     const author = pick(authors);
     const primary = rand() < 0.7 ? pick(author.readingStats.favoriteGenres) : pick(GENRES);
     const genres = [...new Set([primary, ...(rand() < 0.5 ? [pick(GENRES)] : [])])];
     const created = new Date(now - int(0, 720) * DAY);
+    const bookId = new mongoose.Types.ObjectId();
+    const chapterCount = int(1, 4);
+    for (let c = 0; c < chapterCount; c += 1) {
+      const repeat = int(20, 120);
+      chapters.push({ book: bookId, order: c, title: `Chapter ${c + 1}`, content: `<p>${"Lorem ipsum dolor sit amet. ".repeat(repeat)}</p>`, summary: "", wordCount: repeat * 5, version: 1, createdAt: created, updatedAt: created });
+    }
     return {
-      _id: new mongoose.Types.ObjectId(),
+      _id: bookId,
       userId: String(author._id),
       authorName: author.username,
       title: title(),
@@ -137,7 +146,7 @@ const run = async () => {
       privacy: "public",
       status: "published",
       publishedAt: created,
-      chapters: Array.from({ length: int(1, 4) }, (_, c) => ({ title: `Chapter ${c + 1}`, content: `<p>${"Lorem ipsum dolor sit amet. ".repeat(int(20, 120))}</p>` })),
+      chapterCount,
       rating: 0,
       ratingCount: 0,
       views: 0,
@@ -192,12 +201,12 @@ const run = async () => {
       if (stars) { book.rating = (book.rating * book.ratingCount + stars) / (book.ratingCount + 1); book.ratingCount += 1; }
       interactions.push({ user: user._id, canonicalId: `pluma:${book._id}`, event: "open", value: 1, dwellSeconds: int(5, 1800), context: "seed", createdAt: savedAt, updatedAt: savedAt });
       if (status !== "saved") {
-        const chapters = book.chapters.length;
+        const chapterTotal = book.chapterCount;
         progress.push({
           user: user._id, book: book._id,
-          chapterIndex: status === "finished" ? chapters - 1 : int(0, chapters - 1),
+          chapterIndex: status === "finished" ? chapterTotal - 1 : int(0, chapterTotal - 1),
           scrollPercent: status === "finished" ? 100 : int(0, 99),
-          completedChapters: status === "finished" ? [...Array(chapters).keys()] : [],
+          completedChapters: status === "finished" ? [...Array(chapterTotal).keys()] : [],
           completed: status === "finished",
           lastReadAt: savedAt, createdAt: savedAt, updatedAt: savedAt,
         });
@@ -213,6 +222,7 @@ const run = async () => {
   for (const book of books) book.rating = Math.round(book.rating * 10) / 10;
 
   await insertBatched(db.collection("books"), books, "books");
+  await insertBatched(db.collection("chapters"), chapters, "chapters");
   await insertBatched(db.collection("libraryitems"), libraryItems, "library items");
   await insertBatched(db.collection("interactions"), interactions, "interactions");
   await insertBatched(db.collection("readingprogresses"), progress, "reading progress");
