@@ -1,4 +1,5 @@
 const Redis = require("ioredis");
+const logger = require("../utils/logger");
 
 // Redis is an optional accelerator. A developer should be able to run Pluma with
 // only MongoDB, and a missing Redis instance must not create retry noise or hold
@@ -24,9 +25,9 @@ if (!process.env.REDIS_URL) {
   });
 
   redisClient.on("error", err => {
-    console.warn("Redis unavailable; using in-process fallbacks:", err.message);
+    logger.warn({ err: err.message }, "Redis unavailable; using in-process fallbacks");
   });
-  redisClient.on("connect", () => console.log("Connected to Redis cache"));
+  redisClient.on("connect", () => logger.info("Connected to Redis cache"));
   redisClient.connect().catch(() => undefined);
   module.exports = redisClient;
 }

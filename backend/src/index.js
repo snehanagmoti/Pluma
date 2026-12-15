@@ -1,6 +1,16 @@
-const express = require('express');
-const cors = require('cors');
-require('dotenv').config();
+require("dotenv").config({ quiet: true });
+const crypto = require("crypto");
+const express = require("express");
+const cors = require("cors");
+const mongoose = require("mongoose");
+const pinoHttp = require("pino-http");
+
+const { loadEnv } = require("./config/env");
+const logger = require("./utils/logger");
+const connectDB = require("./config/db");
+const redisClient = require("./config/redis");
+const createRateLimiter = require("./middleware/rateLimiter");
+const { optionalAuth } = require("./middleware/auth");
 
 const bookRoute = require("./routes/books");
 const userRoute = require("./routes/users");
@@ -14,79 +24,100 @@ const catalogRoute = require("./routes/catalog");
 const libraryRoute = require("./routes/library");
 const readingRoute = require("./routes/reading");
 const recommendationRoute = require("./routes/recommendations");
-const connectDB = require('./config/db');
-const redisClient = require('./config/redis');
-const createRateLimiter = require('./middleware/rateLimiter');
-const mongoose = require("mongoose");
 
-const app = express();
-const PORT = process.env.PORT || 5000;
+const REQUEST_ID = /^[\w-]{8,64}$/;
 
-// Middleware
-app.set("trust proxy", 1);
-const allowedOrigins = (process.env.CLIENT_URLS || process.env.CLIENT_URL || "http://localhost:3000")
-  .split(",")
-  .map(value => value.trim().replace(/\/$/, ""))
-  .filter(Boolean);
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) return callback(null, true);
-    return callback(new Error("Origin is not allowed"));
-  },
-  credentials: true,
-}));
-app.use(express.json({ limit: '2mb' }));
-app.use((req, res, next) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), geolocation=(), payment=()");
-  next();
-});
+const createApp = (config = loadEnv()) => {
+  const app = express();
+  app.disable("x-powered-by");
+  // Only trust X-Forwarded-For when the deployment says how many proxies sit
+  // in front of us; otherwise clients could spoof their IP.
+  app.set("trust proxy", config.TRUST_PROXY);
 
-// Rate limiting
-app.use("/api", createRateLimiter(100, 60)); // Global: 100 requests per minute
+  app.use(pinoHttp({
+    logger,
+    genReqId(req, res) {
+      const incoming = req.headers["x-request-id"];
+      const id = typeof incoming === "string" && REQUEST_ID.test(incoming) ? incoming : crypto.randomUUID();
+      res.setHeader("X-Request-Id", id);
+      return id;
+    },
+    customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
+    autoLogging: { ignore: req => req.url.startsWith("/health") },
+    serializers: { req: req => ({ id: req.id, method: req.method, url: req.url }), res: res => ({ statusCode: res.statusCode }) },
+  }));
 
-// Routes
-app.use("/api/auth", authRoute);
-app.use("/api/users", userRoute);
-app.use("/api/books", bookRoute);
-app.use("/api/ai", aiRoute);
-app.use("/api/groups", groupRoute);
-app.use("/api/social", socialRoute);
-app.use("/api/messages", messageRoute);
-app.use("/api/notifications", notificationRoute);
-app.use("/api/catalog", catalogRoute);
-app.use("/api/library", libraryRoute);
-app.use("/api/reading", readingRoute);
-app.use("/api/recommendations", recommendationRoute);
+  const allowedOrigins = (config.CLIENT_URLS || config.CLIENT_URL || "http://localhost:3000")
+    .split(",")
+    .map(value => value.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  app.use(cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) return callback(null, true);
+      const error = new Error("Origin is not allowed");
+      error.status = 403;
+      return callback(error);
+    },
+    credentials: true,
+  }));
+  app.use(express.json({ limit: "2mb" }));
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), geolocation=(), payment=()");
+    if (config.NODE_ENV === "production") res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    next();
+  });
 
-// Health check
-app.get('/', (req, res) => {
-  res.json({ status: 'ok', message: 'Pluma API is running' });
-});
-app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
-app.get("/health/ready", (req, res) => {
-  const databaseReady = mongoose.connection.readyState === 1;
-  res.status(databaseReady ? 200 : 503).json({ status: databaseReady ? "ready" : "not-ready", database: databaseReady ? "connected" : "disconnected", cache: redisClient.status });
-});
+  // Signed-in users get a per-account budget; anonymous traffic is per IP.
+  const globalLimit = Number(process.env.API_RATE_LIMIT_PER_MIN) || 300;
+  app.use("/api", optionalAuth, createRateLimiter(globalLimit, 60, { name: "api" }));
 
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({ message: 'Route not found' });
-});
+  app.use("/api/auth", authRoute);
+  app.use("/api/users", userRoute);
+  app.use("/api/books", bookRoute);
+  app.use("/api/ai", aiRoute);
+  app.use("/api/groups", groupRoute);
+  app.use("/api/social", socialRoute);
+  app.use("/api/messages", messageRoute);
+  app.use("/api/notifications", notificationRoute);
+  app.use("/api/catalog", catalogRoute);
+  app.use("/api/library", libraryRoute);
+  app.use("/api/reading", readingRoute);
+  app.use("/api/recommendations", recommendationRoute);
 
-// Error handler
-app.use((err, req, res, next) => {
-  console.error('Server error:', err);
-  res.status(500).json({ message: 'Internal server error' });
-});
+  app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
+  app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
+  app.get("/health/ready", (req, res) => {
+    const databaseReady = mongoose.connection.readyState === 1;
+    res.status(databaseReady ? 200 : 503).json({ status: databaseReady ? "ready" : "not-ready", database: databaseReady ? "connected" : "disconnected", cache: redisClient.status });
+  });
 
-// Start Server
+  app.use((req, res) => res.status(404).json({ message: "Route not found" }));
+
+  app.use((err, req, res, next) => {
+    if (err.type === "entity.parse.failed") return res.status(400).json({ message: "Malformed JSON body" });
+    if (err.type === "entity.too.large") return res.status(413).json({ message: "Request body is too large" });
+    if (err.status === 403) return res.status(403).json({ message: err.message });
+    if (err.name === "CastError") return res.status(400).json({ message: "Invalid identifier" });
+    req.log.error({ err }, "Unhandled server error");
+    return res.status(500).json({ message: "Internal server error", requestId: req.id });
+  });
+
+  return app;
+};
+
+const app = createApp();
+
 let server;
 const start = async () => {
-  await connectDB();
-  server = app.listen(PORT, () => console.log(`Server is running on http://localhost:${PORT}`));
+  const config = loadEnv();
+  await connectDB(config.MONGO_URI);
+  server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "Pluma API listening"));
+  // Keep-alive longer than typical load balancer idle timeouts (60s) to avoid 502s.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   return server;
 };
 
@@ -97,9 +128,19 @@ const shutdown = async () => {
 };
 
 if (require.main === module) {
-  start();
-  process.on("SIGTERM", () => shutdown().finally(() => process.exit(0)));
-  process.on("SIGINT", () => shutdown().finally(() => process.exit(0)));
+  start().catch(err => {
+    logger.fatal({ err }, "Failed to start");
+    process.exit(1);
+  });
+  const stop = signal => {
+    logger.info({ signal }, "Shutting down");
+    const force = setTimeout(() => process.exit(1), 10_000);
+    force.unref();
+    shutdown().finally(() => process.exit(0));
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  process.on("unhandledRejection", reason => logger.error({ err: reason }, "Unhandled promise rejection"));
 }
 
-module.exports = { app, start, shutdown };
+module.exports = { app, createApp, start, shutdown };

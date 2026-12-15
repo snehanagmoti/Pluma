@@ -1,4 +1,6 @@
 const router = require("express").Router();
+const { validateObjectIdParam } = require("../middleware/validateObjectId");
+router.param("id", validateObjectIdParam);
 const Notification = require("../models/Notification");
 const { verifyToken } = require("../middleware/auth");
 
