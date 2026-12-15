@@ -7,6 +7,7 @@ const { emitEvent } = require("../config/kafka");
 const { createNotification } = require("../utils/notifications");
 const Interaction = require("../models/Interaction");
 const Chapter = require("../models/Chapter");
+const activity = require("../services/activityBuffer");
 const { buildChapterDocs, getOutline, deleteChaptersForBooks } = require("../services/chapterService");
 
 const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
@@ -208,8 +209,8 @@ const getBook = async (req, res) => {
           return res.status(403).json({ message: "This book is private" });
         }
         // Increment views in background, but return fast
-        Book.findByIdAndUpdate(req.params.id, { $inc: { views: 1 } }).exec().catch(() => undefined);
-        Interaction.create({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" }).catch(() => undefined);
+        activity.recordView(req.params.id);
+        activity.recordInteraction({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" });
         emitEvent("book.viewed", { bookId: req.params.id, userId: req.user ? req.user.id : null });
         return res.status(200).json(cachedBook);
       }
@@ -226,8 +227,8 @@ const getBook = async (req, res) => {
     if (book.privacy === "public" || book.userId === req.user.id) book.chapters = await getOutline(book._id);
 
     // Increment views
-    Book.findByIdAndUpdate(req.params.id, { $inc: { views: 1 } }).exec().catch(() => undefined);
-    Interaction.create({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" }).catch(() => undefined);
+    activity.recordView(req.params.id);
+    activity.recordInteraction({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" });
 
     // Emit Kafka Event
     emitEvent("book.viewed", { bookId: book._id, userId: req.user ? req.user.id : null });

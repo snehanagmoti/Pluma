@@ -17,6 +17,8 @@ const { optionalAuth } = require("./middleware/auth");
 const { createCsrfGuard } = require("./middleware/csrf");
 const { resolveAllowedOrigins, isAllowedOrigin } = require("./config/origins");
 const realtime = require("./realtime");
+const jobs = require("./jobs/queue");
+const activity = require("./services/activityBuffer");
 
 const bookRoute = require("./routes/books");
 const userRoute = require("./routes/users");
@@ -156,7 +158,10 @@ const start = async () => {
   const config = loadEnv();
   await connectDB(config.MONGO_URI);
   server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "Pluma API listening"));
-  await realtime.attach(server, { allowedOrigins: resolveAllowedOrigins(config), trustProxy: config.TRUST_PROXY });
+  await realtime.attach(server, { allowedOrigins: resolveAllowedOrigins(config) });
+  activity.start();
+  // Process background jobs here unless a separate `npm run worker` does.
+  if (process.env.JOB_WORKER_INLINE !== "false") jobs.startWorker();
   // Keep-alive longer than typical load balancer idle timeouts (60s) to avoid 502s.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
@@ -166,6 +171,8 @@ const start = async () => {
 const shutdown = async () => {
   await realtime.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  await activity.stop();
+  await jobs.close();
   if (redisClient.status === "ready") await redisClient.quit().catch(() => undefined);
   await mongoose.connection.close().catch(() => undefined);
 };

@@ -161,14 +161,28 @@ const close = async () => {
   adapterClients = [];
 };
 
+// Outside a web process (the standalone job worker) there is no Socket.IO
+// server; events are published through Redis to every API instance instead.
+let emitter = null;
+const target = () => {
+  if (io) return io;
+  if (!emitter && redisClient.status === "ready") {
+    const { Emitter } = require("@socket.io/redis-emitter");
+    emitter = new Emitter(redisClient);
+  }
+  return emitter;
+};
+
 const emitToUser = (userId, event, payload) => {
-  if (io && userId) io.to(userRoom(String(userId))).emit(event, payload);
+  const out = target();
+  if (out && userId) out.to(userRoom(String(userId))).emit(event, payload);
 };
 
 const emitToUsers = (userIds, event, payload) => {
-  if (!io) return;
+  const out = target();
+  if (!out) return;
   const rooms = [...new Set((userIds || []).filter(Boolean).map(id => userRoom(String(id))))];
-  if (rooms.length) io.to(rooms).emit(event, payload);
+  if (rooms.length) out.to(rooms).emit(event, payload);
 };
 
 module.exports = { attach, close, emitToUser, emitToUsers, createServer, connectRedisAdapter, getServer: () => io };

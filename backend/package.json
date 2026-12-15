@@ -13,7 +13,8 @@
     "loadtest": "node scripts/loadTest.js",
     "migrate": "node scripts/migrate.js",
     "db:indexes": "node scripts/ensureIndexes.js",
-    "release": "npm run migrate && npm run db:indexes"
+    "release": "npm run migrate && npm run db:indexes",
+    "worker": "node src/worker.js"
   },
   "keywords": [],
   "author": "",
@@ -26,8 +27,10 @@
     "@langchain/google-genai": "^2.3.0",
     "@langchain/openai": "^1.5.10",
     "@socket.io/redis-adapter": "^8.3.0",
+    "@socket.io/redis-emitter": "^5.1.0",
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
+    "bullmq": "^6.7.14",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
