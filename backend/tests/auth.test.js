@@ -13,7 +13,7 @@ beforeEach(async () => {
 
 describe("registration", () => {
   it("creates an account, hashes the password and never returns it", async () => {
-    const res = await request(app).post("/api/auth/register")
+    const res = await request(app).post("/api/auth/register").set("X-Auth-Mode", "bearer")
       .send({ username: "ada_l", email: "  Ada@Example.COM ", password: "analytical-engine" })
       .expect(201);
     expect(res.body.token).toEqual(expect.any(String));
@@ -57,7 +57,7 @@ describe("registration", () => {
 describe("login", () => {
   it("logs in with correct credentials regardless of email case", async () => {
     const user = await registerUser(app, { email: "login@pluma.test" });
-    const res = await request(app).post("/api/auth/login").send({ email: "LOGIN@pluma.test", password: user.password }).expect(200);
+    const res = await request(app).post("/api/auth/login").set("X-Auth-Mode", "bearer").send({ email: "LOGIN@pluma.test", password: user.password }).expect(200);
     expect(res.body.token).toEqual(expect.any(String));
     expect(res.body.password).toBeUndefined();
   });

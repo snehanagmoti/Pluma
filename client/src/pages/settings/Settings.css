@@ -445,3 +445,8 @@
     min-width: 0;
   }
 }
+.settingsHint {
+  margin: 4px 0 12px;
+  font-size: 0.85rem;
+  color: var(--text-muted, #6b6b78);
+}
