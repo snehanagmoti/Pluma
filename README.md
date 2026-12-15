@@ -54,7 +54,7 @@ npm install
 npm start
 ```
 
-Open `http://localhost:3000`. The API exposes liveness and dependency-aware readiness checks at `http://localhost:5000/health/live` and `http://localhost:5000/health/ready`.
+Open `http://localhost:3000`. The Vite dev server proxies `/api` to the API, so the browser sees one origin just like production. The API exposes liveness and dependency-aware readiness checks at `http://localhost:5000/health/live` and `http://localhost:5000/health/ready`.
 
 ## AI setup and cost boundaries
 
@@ -98,6 +98,14 @@ The Python service's base dependencies are in `ml_service/requirements.txt`; Kaf
 - Ingest Open Library dumps into a local index before operating the catalog at high traffic.
 - Add centralized logs, metrics, error reporting, uptime checks, and restore drills before a public launch.
 - Put uploads behind object storage/CDN when user-uploaded media is introduced.
+
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md). Production runs as a single Docker image (API + web client on one origin) on Render, with MongoDB Atlas and Redis. `render.yaml` describes the infrastructure.
+
+## Authentication
+
+Sessions use httpOnly, SameSite=Lax cookies: a 15-minute access token and a rotating refresh token stored hashed in MongoDB. Reusing an old refresh token revokes the session. Users can sign out of all devices, and changing a password signs out every other device. Scripts and API clients can send `X-Auth-Mode: bearer` to receive tokens in the response body instead.
 
 ## Tests, lint and CI
 

@@ -4,7 +4,7 @@ import { FaSearch, FaPen, FaSignOutAlt, FaBell, FaEnvelope, FaMoon, FaSun } from
 import { HiHome } from "react-icons/hi";
 import { MdSettings, MdPerson, MdBookmark } from "react-icons/md";
 import { useNavigate } from "react-router-dom";
-import API from "../../config/axios";
+import API, { logout } from "../../config/axios";
 import { useTheme } from "../../context/ThemeContext";
 
 export default function Topbar({ setQuery }) {
@@ -22,9 +22,8 @@ export default function Topbar({ setQuery }) {
   const username = user ? user.username : "User";
   const avatar = user?.avatar || user?.profilePicture;
 
-  const handleLogout = () => {
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
+  const handleLogout = async () => {
+    await logout();
     navigate("/login");
   };
 

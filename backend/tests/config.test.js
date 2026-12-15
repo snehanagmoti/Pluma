@@ -22,6 +22,12 @@ describe("environment validation", () => {
     expect(() => loadEnv({ ...base, JWT_SECRET: strong, AI_KEYS_ENCRYPTION_SECRET: "y".repeat(40) })).not.toThrow();
   });
 
+  it("requires a public address in production", () => {
+    const secrets = { NODE_ENV: "production", MONGO_URI: "m", JWT_SECRET: strong, AI_KEYS_ENCRYPTION_SECRET: "y".repeat(40) };
+    expect(() => loadEnv(secrets)).toThrow(/PUBLIC_URL/);
+    expect(() => loadEnv({ ...secrets, PUBLIC_URL: "https://pluma.app" })).not.toThrow();
+  });
+
   it("parses TRUST_PROXY hop counts", () => {
     expect(loadEnv({ MONGO_URI: "m", JWT_SECRET: "s", TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
     expect(loadEnv({ MONGO_URI: "m", JWT_SECRET: "s", TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);

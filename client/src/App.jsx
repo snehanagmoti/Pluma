@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
 import ProtectedRoute from "./components/ProtectedRoute";
+import { getStoredUser } from "./config/session";
 import { ThemeProvider } from "./context/ThemeContext";
 import { GOOGLE_CLIENT_ID, HAS_GOOGLE_AUTH } from "./config/environment";
 
@@ -35,10 +36,7 @@ const RouteFallback = () => (
   </div>
 );
 
-const AuthRoute = ({ children }) => {
-  const token = localStorage.getItem("token");
-  return token ? <Navigate to="/" /> : children;
-};
+const AuthRoute = ({ children }) => (getStoredUser() ? <Navigate to="/" /> : children);
 
 function App() {
   const router = (

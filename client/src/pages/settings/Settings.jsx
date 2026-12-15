@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import "./Settings.css";
 import Topbar from "../../components/topbar/Topbar";
-import API from "../../config/axios";
+import API, { logout } from "../../config/axios";
+import { clearSession } from "../../config/session";
 import { FaUser, FaLock, FaTrashAlt, FaSave, FaRobot, FaKey } from "react-icons/fa";
 import { MdAutoAwesome } from "react-icons/md";
 
@@ -18,6 +19,7 @@ export default function Settings() {
   const [bio, setBio] = useState(user?.bio || "");
   const [city, setCity] = useState(user?.city || "");
   const [password, setPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -62,12 +64,16 @@ export default function Settings() {
     setMessage("");
     try {
       const body = { username, bio, city };
-      if (password) body.password = password;
+      if (password) {
+        body.password = password;
+        body.currentPassword = currentPassword;
+      }
       await API.put(`/users/${user._id}`, body);
       const updated = { ...user, username, bio, city };
       localStorage.setItem("user", JSON.stringify(updated));
       setMessage("Settings saved successfully!");
       setPassword("");
+      setCurrentPassword("");
       setConfirmPassword("");
     } catch (err) {
       setMessage(err.response?.data?.message || "Failed to save settings.");
@@ -102,7 +108,7 @@ export default function Settings() {
   const handleDeleteAccount = async () => {
     try {
       await API.delete(`/users/${user._id}`);
-      localStorage.clear();
+      clearSession();
       window.location.href = "/login";
     } catch (err) {
       setMessage("Failed to delete account.");
@@ -206,9 +212,17 @@ export default function Settings() {
                 <div className="settingsCard">
                   <h2 className="settingsCardTitle"><FaLock /> Security</h2>
                   <div className="settingsField">
-                    <label>New Password</label>
-                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep current" minLength={6} />
+                    <label>Current Password</label>
+                    <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Required to change your password" autoComplete="current-password" />
                   </div>
+                  <div className="settingsField">
+                    <label>New Password</label>
+                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep current" minLength={8} autoComplete="new-password" />
+                  </div>
+                  <p className="settingsHint">Changing your password signs you out on every other device.</p>
+                  <button type="button" className="settingsSaveBtn" onClick={() => logout({ everywhere: true }).then(() => { window.location.href = "/login"; })}>
+                    Sign out everywhere
+                  </button>
                   <div className="settingsField">
                     <label>Confirm New Password</label>
                     <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Confirm new password" />

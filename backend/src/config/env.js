@@ -23,6 +23,9 @@ const schema = z
     AI_KEYS_ENCRYPTION_SECRET: z.string().optional(),
     CLIENT_URL: z.string().optional(),
     CLIENT_URLS: z.string().optional(),
+    // Public URL of this deployment (the API serves the web client there).
+    PUBLIC_URL: z.string().url().optional(),
+    RENDER_EXTERNAL_URL: z.string().optional(),
     // Set to the number of reverse proxies in front of the API (1 on most PaaS hosts).
     // Left unset, X-Forwarded-For is ignored so clients cannot spoof their IP.
     TRUST_PROXY: trustProxy,
@@ -41,8 +44,8 @@ const schema = z
     if (env.JWT_SECRET && env.JWT_SECRET === env.AI_KEYS_ENCRYPTION_SECRET) {
       ctx.addIssue({ code: "custom", path: ["AI_KEYS_ENCRYPTION_SECRET"], message: "AI_KEYS_ENCRYPTION_SECRET must differ from JWT_SECRET" });
     }
-    if (!env.CLIENT_URLS && !env.CLIENT_URL) {
-      ctx.addIssue({ code: "custom", path: ["CLIENT_URLS"], message: "CLIENT_URLS must list the allowed browser origins in production" });
+    if (!env.CLIENT_URLS && !env.CLIENT_URL && !env.PUBLIC_URL && !env.RENDER_EXTERNAL_URL) {
+      ctx.addIssue({ code: "custom", path: ["PUBLIC_URL"], message: "Set PUBLIC_URL (or CLIENT_URLS) to the site's public address in production" });
     }
   });
 

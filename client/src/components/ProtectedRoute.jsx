@@ -1,29 +1,11 @@
 import React from "react";
 import { Navigate, Outlet } from "react-router-dom";
+import { getStoredUser } from "../config/session";
 
+// The session itself is an httpOnly cookie the API validates on every call
+// (and silently refreshes). Here we only need to know whether someone signed
+// in on this browser; an expired session is handled by the API client, which
+// redirects to /login when a refresh is no longer possible.
 export default function ProtectedRoute() {
-  const user = localStorage.getItem("user");
-  const token = localStorage.getItem("token");
-
-  // Check if token exists and is not expired
-  if (!user || !token) {
-    return <Navigate to="/login" replace />;
-  }
-
-  // Check token expiry
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    if (payload.exp && payload.exp * 1000 < Date.now()) {
-      localStorage.removeItem("user");
-      localStorage.removeItem("token");
-      return <Navigate to="/login" replace />;
-    }
-  } catch (e) {
-    // Invalid token format
-    localStorage.removeItem("user");
-    localStorage.removeItem("token");
-    return <Navigate to="/login" replace />;
-  }
-
-  return <Outlet />;
+  return getStoredUser() ? <Outlet /> : <Navigate to="/login" replace />;
 }

@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+**/*.log
+ml_service
+backend/tests
+backend/testAI.js
+backend/testTranslation.js
+backend/listModels.js

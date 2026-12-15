@@ -1,0 +1,48 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# One web service (API + web client on one origin) and a managed Key Value
+# (Redis-compatible) instance for shared rate limits and caches. MongoDB is
+# MongoDB Atlas: paste its connection string into MONGO_URI in the dashboard.
+services:
+  - type: web
+    name: pluma
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: starter            # always-on; the free plan sleeps when idle
+    healthCheckPath: /health/ready
+    preDeployCommand: npm run release   # migrations + indexes, before new instances take traffic
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: MONGO_URI
+        sync: false            # set in the dashboard (Atlas connection string)
+      - key: MONGO_AUTO_INDEX
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AI_KEYS_ENCRYPTION_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: pluma-cache
+          property: connectionString
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID   # same value as GOOGLE_CLIENT_ID; used at build time
+        sync: false
+      - key: OPEN_LIBRARY_USER_AGENT
+        sync: false            # e.g. "Pluma/1.0 (contact: you@example.com)"
+      - key: GEMINI_API_KEY
+        sync: false            # optional server-level AI fallback
+
+  - type: keyvalue
+    name: pluma-cache
+    region: singapore
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []            # only reachable from Render services

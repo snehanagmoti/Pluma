@@ -27,7 +27,7 @@ describe("health and platform behaviour", () => {
   });
 
   it("rejects disallowed CORS origins with 403, not 500", async () => {
-    const res = await request(app).get("/").set("Origin", "https://evil.example");
+    const res = await request(app).get("/api/auth/profile").set("Origin", "https://evil.example");
     expect(res.status).toBe(403);
   });
 

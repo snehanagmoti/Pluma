@@ -1,6 +1,7 @@
 // src/controllers/userController.js
 const logger = require("../utils/logger");
 const { invalidateRecommendations } = require("../services/recommendationService");
+const { revokeAllSessions, clearAuthCookies } = require("../services/sessionService");
 const User = require("../models/User");
 const Book = require("../models/Book");
 const bcrypt = require("bcrypt");
@@ -28,13 +29,31 @@ const updateUser = async (req, res) => {
       PROFILE_FIELDS.filter(field => Object.prototype.hasOwnProperty.call(req.body, field))
         .map(field => [field, req.body[field]])
     );
+    let passwordChanged = false;
     if (req.body.password) {
-      const salt = await bcrypt.genSalt(10);
-      update.password = await bcrypt.hash(String(req.body.password), salt);
+      const newPassword = String(req.body.password);
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return res.status(400).json({ message: "Password must be 8-128 characters" });
+      }
+      // Changing your own password requires the current one (when the account has one).
+      if (req.user.id === req.params.id) {
+        const existing = await User.findById(req.params.id).select("+password").lean();
+        if (existing?.password) {
+          const ok = await bcrypt.compare(String(req.body.currentPassword || ""), existing.password);
+          if (!ok) return res.status(400).json({ message: "Current password is incorrect" });
+        }
+      }
+      update.password = await bcrypt.hash(newPassword, Number(process.env.BCRYPT_ROUNDS) || 12);
+      passwordChanged = true;
     }
 
     const user = await User.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true })
       .select(PUBLIC_FIELDS);
+    if (!user) return res.status(404).json({ message: "User not found" });
+    // A new password signs out every other device.
+    if (passwordChanged) {
+      await revokeAllSessions(req.params.id, { exceptSessionId: req.user.id === req.params.id ? req.user.sid : undefined, reason: "password-changed" });
+    }
 
     res.status(200).json(user);
   } catch (err) {
@@ -58,15 +77,21 @@ const deleteUser = async (req, res) => {
       Conversation.deleteMany({ _id: { $in: conversationIds } }),
       Notification.deleteMany({ $or: [{ recipient: req.params.id }, { actor: req.params.id }] }),
       SocialPost.deleteMany({ author: req.params.id }),
-      SocialPost.updateMany({}, { $pull: { likes: req.params.id, reposts: req.params.id, comments: { user: req.params.id } } }),
-      Group.updateMany({}, { $pull: { members: req.params.id } }),
+      // Targeted filters so deleting one account never rewrites every document.
+      SocialPost.updateMany(
+        { $or: [{ likes: req.params.id }, { reposts: req.params.id }, { "comments.user": req.params.id }] },
+        { $pull: { likes: req.params.id, reposts: req.params.id, comments: { user: req.params.id } } }
+      ),
+      Group.updateMany({ members: req.params.id }, { $pull: { members: req.params.id } }),
       Group.deleteMany({ admin: req.params.id, members: { $size: 0 } }),
       LibraryItem.deleteMany({ user: req.params.id }),
       ReadingProgress.deleteMany({ user: req.params.id }),
       Interaction.deleteMany({ user: req.params.id }),
-      User.updateMany({}, { $pull: { followers: req.params.id, followings: req.params.id } }),
+      User.updateMany({ $or: [{ followers: req.params.id }, { followings: req.params.id }] }, { $pull: { followers: req.params.id, followings: req.params.id } }),
+      revokeAllSessions(req.params.id, { reason: "account-deleted" }),
     ]);
     await User.findByIdAndDelete(req.params.id);
+    if (req.user.id === req.params.id) clearAuthCookies(res);
     res.status(200).json({ message: "Account deleted successfully" });
   } catch (err) {
     logger.error({ err }, "Delete user error");
