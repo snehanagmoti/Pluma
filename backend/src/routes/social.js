@@ -1,4 +1,7 @@
+const logger = require("../utils/logger");
 const router = require("express").Router();
+const { validateObjectIdParam } = require("../middleware/validateObjectId");
+router.param("id", validateObjectIdParam);
 const SocialPost = require("../models/SocialPost");
 const User = require("../models/User");
 const Group = require("../models/Group");
@@ -52,7 +55,7 @@ router.get("/posts", verifyToken, async (req, res) => {
 
     res.status(200).json(posts);
   } catch (error) {
-    console.error("Fetch social posts error:", error);
+    logger.error({ err: error }, "Fetch social posts error");
     res.status(500).json({ message: "Failed to fetch the community feed" });
   }
 });
@@ -96,7 +99,7 @@ router.post("/posts", verifyToken, async (req, res) => {
     }
     res.status(201).json(populated);
   } catch (error) {
-    console.error("Create social post error:", error);
+    logger.error({ err: error }, "Create social post error");
     res.status(500).json({ message: "Failed to publish post" });
   }
 });

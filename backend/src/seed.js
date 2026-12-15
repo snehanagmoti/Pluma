@@ -2,7 +2,11 @@
 const mongoose = require("mongoose");
 require("dotenv").config();
 
+const { assertSafeTarget } = require("../scripts/assertSafeTarget");
+
 const MONGO_URI = process.env.MONGO_URI;
+// Accounts to keep (comma-separated) when wiping previous seed data.
+const KEEP_EMAILS = (process.env.SEED_KEEP_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
 
 // ─── Inline Schemas (using actual collection names) ───
 const userSchema = new mongoose.Schema({
@@ -186,12 +190,13 @@ function genISBN() {
 
 // ─── Main ───
 async function seed() {
+  assertSafeTarget(MONGO_URI, "reseed the database");
   console.log("Connecting to MongoDB...");
   await mongoose.connect(MONGO_URI);
   console.log("Connected!\n");
 
   // Clean old seeded data (keep real users)
-  const realEmails = ["test@test.com", "snehanagmoti2004@gmail.com"];
+  const realEmails = KEEP_EMAILS;
   const realUsers = await User.find({ email: { $in: realEmails } });
   const realIds = realUsers.map(u => u._id.toString());
   
@@ -252,7 +257,7 @@ async function seed() {
         authorName: `${f} ${l}`,
         title, desc: genDesc(genre, `${f} ${l}`), genres: gs,
         cover: `https://picsum.photos/seed/${genre.replace(/\s/g,"")}-${gi}/400/600`,
-        privacy: "public", chapters: chs,
+        privacy: "public", status: "published", chapters: chs,
         rating: Math.round(randInt(25, 50)) / 10,
         ratingCount: randInt(10, 5000),
         year: randInt(2018, 2026), isbn: genISBN(),
@@ -274,10 +279,12 @@ async function seed() {
   for (const a of authors) {
     await User.findByIdAndUpdate(a._id, { library: shuffle(bids).slice(0, randInt(5, 30)) });
   }
-  const me = await User.findOne({ email: "snehanagmoti2004@gmail.com" });
-  if (me) {
-    await User.findByIdAndUpdate(me._id, { library: shuffle(bids).slice(0, 15) });
-    console.log("  Added 15 books to snehanagmoti's library!");
+  for (const email of KEEP_EMAILS) {
+    const kept = await User.findOne({ email });
+    if (kept) {
+      await User.findByIdAndUpdate(kept._id, { library: shuffle(bids).slice(0, 15) });
+      console.log(`  Added 15 books to ${email}'s library`);
+    }
   }
   
   const fc = await Book.countDocuments();

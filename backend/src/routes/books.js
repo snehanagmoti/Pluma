@@ -1,5 +1,7 @@
 // src/routes/books.js
 const router = require("express").Router();
+const { validateObjectIdParam } = require("../middleware/validateObjectId");
+router.param("id", validateObjectIdParam);
 const { verifyToken } = require("../middleware/auth");
 const {
   createBook,

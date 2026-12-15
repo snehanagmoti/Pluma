@@ -2,6 +2,7 @@
 // Autonomous Continuity Agent — detects contradictions, dropped plot threads,
 // and world-rule violations by comparing new chapter content against the Codex.
 // Uses LangChain for provider-agnostic model invocation.
+const logger = require("../utils/logger");
 
 const { invoke } = require("../utils/langchainService");
 const { buildRAGContext } = require("../utils/storyContextRAG");
@@ -85,7 +86,7 @@ If there are no issues, return an empty issues array with score 10.`;
     result = result.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
     return JSON.parse(result);
   } catch (err) {
-    console.error("Continuity audit failed:", err);
+    logger.error({ err }, "Continuity audit failed");
     return {
       issues: [],
       score: 0,
@@ -169,7 +170,7 @@ Respond as ${character.name}:`;
       userApiKeys,
     });
   } catch (err) {
-    console.error("Character chat failed:", err);
+    logger.error({ err }, "Character chat failed");
     return "The character seems to be lost in thought... (AI service temporarily unavailable)";
   }
 }

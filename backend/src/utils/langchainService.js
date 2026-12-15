@@ -1,6 +1,7 @@
 // src/utils/langchainService.js
 // Multi-model LLM factory using LangChain — supports Google Gemini, OpenAI, and Anthropic.
 // Allows per-user model selection and BYOK (Bring Your Own Key).
+const logger = require("../utils/logger");
 
 const { ChatGoogleGenerativeAI } = require("@langchain/google-genai");
 
@@ -121,7 +122,7 @@ function resolveModel({ task = "draft", userPrefs = {}, userApiKeys = {} } = {})
   } catch (err) {
     // Fallback to Gemini if user's preferred model fails
     if (provider !== "gemini") {
-      console.warn(`Failed to create ${provider} model, falling back to Gemini:`, err.message);
+      logger.warn({ err: err.message }, `Failed to create ${provider} model, falling back to Gemini`);
       return createModel({ provider: "gemini" });
     }
     throw err;
