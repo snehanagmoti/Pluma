@@ -47,7 +47,7 @@ const run = async () => {
       { _id: LOCK_ID, expiresAt: { $lt: now } },
       { $set: { holder: `${os.hostname()}:${process.pid}`, expiresAt: new Date(now.getTime() + LOCK_TTL_MS) } }
     );
-    if (!stale) throw new Error("Another migration run holds the lock; try again shortly.");
+    if (!stale) throw new Error("Another migration run holds the lock; try again shortly.", { cause: err });
   }
 
   try {
