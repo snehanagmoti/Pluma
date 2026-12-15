@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import "./Login.css";
 import API from "../../config/axios";
+import { storeUser } from "../../config/session";
 import { useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { HAS_GOOGLE_AUTH } from "../../config/environment";
@@ -21,8 +22,7 @@ export default function Login() {
         email: email.current.value,
         password: password.current.value,
       });
-      localStorage.setItem("user", JSON.stringify(res.data));
-      localStorage.setItem("token", res.data.token);
+      storeUser(res.data);
       window.location.href = "/";
     } catch (err) {
       setError(err.response?.data?.message || "Login failed. Please try again.");
@@ -37,8 +37,7 @@ export default function Login() {
       const res = await API.post("/auth/google", {
         credential: credentialResponse.credential,
       });
-      localStorage.setItem("user", JSON.stringify(res.data));
-      localStorage.setItem("token", res.data.token);
+      storeUser(res.data);
       window.location.href = "/";
     } catch (err) {
       setError(err.response?.data?.message || "Google sign-in failed.");

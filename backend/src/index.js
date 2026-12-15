@@ -1,6 +1,9 @@
 require("dotenv").config({ quiet: true });
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
+const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const pinoHttp = require("pino-http");
@@ -11,6 +14,7 @@ const connectDB = require("./config/db");
 const redisClient = require("./config/redis");
 const createRateLimiter = require("./middleware/rateLimiter");
 const { optionalAuth } = require("./middleware/auth");
+const { createCsrfGuard } = require("./middleware/csrf");
 
 const bookRoute = require("./routes/books");
 const userRoute = require("./routes/users");
@@ -26,6 +30,38 @@ const readingRoute = require("./routes/reading");
 const recommendationRoute = require("./routes/recommendations");
 
 const REQUEST_ID = /^[\w-]{8,64}$/;
+
+// Content Security Policy for the web client when the API serves it.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://accounts.google.com/gsi/client",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "connect-src 'self' https://accounts.google.com/gsi/",
+  "frame-src https://accounts.google.com/gsi/",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+// Serves the built web client from the same origin as the API, so session
+// cookies are first-party and no cross-site cookie settings are needed.
+const mountClient = (app, distDir) => {
+  const indexFile = path.join(distDir, "index.html");
+  if (!distDir || !fs.existsSync(indexFile)) return false;
+  // Fingerprinted build assets never change: cache for a year.
+  app.use("/assets", express.static(path.join(distDir, "assets"), { immutable: true, maxAge: "365d", index: false, fallthrough: false }));
+  app.use(express.static(distDir, { index: false, maxAge: "1h" }));
+  app.get(/^\/(?!api\/|api$|health\/).*/, (req, res) => {
+    res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(indexFile);
+  });
+  return true;
+};
 
 const createApp = (config = loadEnv()) => {
   const app = express();
@@ -47,20 +83,27 @@ const createApp = (config = loadEnv()) => {
     serializers: { req: req => ({ id: req.id, method: req.method, url: req.url }), res: res => ({ statusCode: res.statusCode }) },
   }));
 
-  const allowedOrigins = (config.CLIENT_URLS || config.CLIENT_URL || "http://localhost:3000")
+  const allowedOrigins = [config.CLIENT_URLS || config.CLIENT_URL || "http://localhost:3000", process.env.PUBLIC_URL, process.env.RENDER_EXTERNAL_URL]
+    .filter(Boolean)
+    .join(",")
     .split(",")
     .map(value => value.trim().replace(/\/$/, ""))
     .filter(Boolean);
-  app.use(cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) return callback(null, true);
-      const error = new Error("Origin is not allowed");
-      error.status = 403;
-      return callback(error);
-    },
-    credentials: true,
+  // Same-origin requests (the API serving the client) are always allowed;
+  // other origins must be listed in CLIENT_URLS.
+  const isAllowedOrigin = (origin, req) => {
+    const normalized = origin.replace(/\/$/, "");
+    return allowedOrigins.includes(normalized) || normalized === `${req.protocol}://${req.get("host")}`;
+  };
+  app.use("/api", cors((req, callback) => {
+    const origin = req.get("Origin");
+    if (!origin || isAllowedOrigin(origin, req)) return callback(null, { origin: Boolean(origin), credentials: true });
+    const error = new Error("Origin is not allowed");
+    error.status = 403;
+    return callback(error);
   }));
   app.use(express.json({ limit: "2mb" }));
+  app.use(cookieParser());
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
@@ -72,7 +115,7 @@ const createApp = (config = loadEnv()) => {
 
   // Signed-in users get a per-account budget; anonymous traffic is per IP.
   const globalLimit = Number(process.env.API_RATE_LIMIT_PER_MIN) || 300;
-  app.use("/api", optionalAuth, createRateLimiter(globalLimit, 60, { name: "api" }));
+  app.use("/api", createCsrfGuard(allowedOrigins), optionalAuth, createRateLimiter(globalLimit, 60, { name: "api" }));
 
   app.use("/api/auth", authRoute);
   app.use("/api/users", userRoute);
@@ -93,6 +136,11 @@ const createApp = (config = loadEnv()) => {
     const databaseReady = mongoose.connection.readyState === 1;
     res.status(databaseReady ? 200 : 503).json({ status: databaseReady ? "ready" : "not-ready", database: databaseReady ? "connected" : "disconnected", cache: redisClient.status });
   });
+
+  if (config.NODE_ENV !== "test") {
+    const distDir = process.env.CLIENT_DIST_DIR || path.resolve(__dirname, "../../client/dist");
+    if (process.env.SERVE_CLIENT !== "false" && mountClient(app, distDir)) logger.info({ distDir }, "Serving web client");
+  }
 
   app.use((req, res) => res.status(404).json({ message: "Route not found" }));
 

@@ -28,7 +28,7 @@ const registerUser = async (app, overrides = {}) => {
     password: "correct-horse-battery",
     ...overrides,
   };
-  const res = await request(app).post("/api/auth/register").send(body);
+  const res = await request(app).post("/api/auth/register").set("X-Auth-Mode", "bearer").send(body);
   if (res.status !== 201) throw new Error(`register failed: ${res.status} ${JSON.stringify(res.body)}`);
   return { ...body, id: res.body._id, token: res.body.token, auth: { Authorization: `Bearer ${res.body.token}` } };
 };

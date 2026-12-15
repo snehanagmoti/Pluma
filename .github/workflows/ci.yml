@@ -19,6 +19,12 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,3 +64,60 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
         continue-on-error: true
+
+  docker:
+    name: Production image (build + smoke test)
+    runs-on: ubuntu-latest
+    needs: [backend, client]
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: pluma:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run release step (migrations + indexes)
+        run: |
+          docker run --rm --network host \
+            -e NODE_ENV=production -e MONGO_URI=mongodb://127.0.0.1:27017/pluma_ci \
+            pluma:ci npm run release
+      - name: Start container
+        run: |
+          docker run -d --name pluma --network host \
+            -e NODE_ENV=production -e PORT=5000 \
+            -e MONGO_URI=mongodb://127.0.0.1:27017/pluma_ci \
+            -e JWT_SECRET=ci-jwt-secret-0123456789abcdefghijklmnopqrstuv \
+            -e AI_KEYS_ENCRYPTION_SECRET=ci-ai-secret-0123456789abcdefghijklmnopqrstuv \
+            -e PUBLIC_URL=http://127.0.0.1:5000 -e COOKIE_SECURE=false -e MONGO_AUTO_INDEX=false \
+            -e REDIS_URL=redis://127.0.0.1:6379 \
+            pluma:ci
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5000/health/ready && break; sleep 2; done
+      - name: Smoke test
+        run: |
+          set -e
+          curl -fs http://127.0.0.1:5000/health/ready | grep -q '"cache":"ready"'
+          # Web client is served with a Content-Security-Policy
+          curl -fsI http://127.0.0.1:5000/login | grep -i "content-security-policy"
+          curl -fs http://127.0.0.1:5000/login | grep -q '<div id="root">'
+          # Sign up sets httpOnly session cookies and returns no token
+          code=$(curl -s -o body.json -w "%{http_code}" -c jar.txt -H "Origin: http://127.0.0.1:5000" -H "Content-Type: application/json" \
+            -d '{"username":"ci_user","email":"ci@pluma.test","password":"ci-password-123"}' http://127.0.0.1:5000/api/auth/register)
+          test "$code" = "201"
+          ! grep -q '"token"' body.json
+          grep -q pluma_at jar.txt && grep -q pluma_rt jar.txt
+          curl -fs -b jar.txt http://127.0.0.1:5000/api/auth/profile | grep -q ci@pluma.test
+          curl -fs -b jar.txt "http://127.0.0.1:5000/api/recommendations?limit=5" > /dev/null
+      - name: Container logs
+        if: always()
+        run: docker logs pluma || true
