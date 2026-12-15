@@ -14,25 +14,19 @@ const createNotification = async ({ recipient, actor, type, text, link = "", ent
   }
 };
 
+// Many recipients (e.g. every member of a channel): handed to the job queue
+// so the request returns immediately and large fan-outs are chunked.
 const createNotifications = async ({ recipients = [], actor, type, text, link = "", entityId = null }) => {
   const uniqueRecipients = [...new Set(recipients.map(recipient => recipient?.toString()).filter(Boolean))]
-    .filter(recipient => !actor || recipient !== actor.toString())
-    .slice(0, 500);
-  if (uniqueRecipients.length === 0) return [];
+    .filter(recipient => !actor || recipient !== actor.toString());
+  if (uniqueRecipients.length === 0) return { queued: 0 };
   try {
-    const created = await Notification.insertMany(uniqueRecipients.map(recipient => ({
-      recipient,
-      actor,
-      type,
-      text,
-      link,
-      entityId,
-    })));
-    for (const notification of created) realtime.emitToUser(notification.recipient, "notification:new", notification.toObject());
-    return created;
+    const { enqueue } = require("../jobs/queue");
+    await enqueue("notifications.fanout", { recipients: uniqueRecipients, actor: actor ? String(actor) : null, type, text, link, entityId: entityId ? String(entityId) : null });
+    return { queued: uniqueRecipients.length };
   } catch (error) {
-    logger.error({ err: error.message }, "Bulk notification creation failed");
-    return [];
+    logger.error({ err: error.message }, "Queueing notifications failed");
+    return { queued: 0 };
   }
 };
 

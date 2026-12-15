@@ -1,19 +1,13 @@
 // src/controllers/userController.js
 const logger = require("../utils/logger");
-const { deleteChaptersForBooks } = require("../services/chapterService");
+const { enqueue } = require("../jobs/queue");
 const { invalidateRecommendations } = require("../services/recommendationService");
 const { revokeAllSessions, clearAuthCookies } = require("../services/sessionService");
 const User = require("../models/User");
 const Book = require("../models/Book");
 const bcrypt = require("bcrypt");
 const mongoose = require("mongoose");
-const Conversation = require("../models/Conversation");
-const Message = require("../models/Message");
-const Notification = require("../models/Notification");
-const SocialPost = require("../models/SocialPost");
-const Group = require("../models/Group");
 const LibraryItem = require("../models/LibraryItem");
-const ReadingProgress = require("../models/ReadingProgress");
 const Interaction = require("../models/Interaction");
 
 const PUBLIC_FIELDS = "-password -googleId";
@@ -70,30 +64,11 @@ const deleteUser = async (req, res) => {
   }
 
   try {
-    const conversations = await Conversation.find({ participants: req.params.id }).select("_id").lean();
-    const conversationIds = conversations.map(item => item._id);
-    const ownBooks = await Book.find({ userId: req.params.id }).select("_id").lean();
-    await Promise.all([
-      deleteChaptersForBooks(ownBooks.map(book => book._id)),
-      Book.deleteMany({ userId: req.params.id }),
-      Message.deleteMany({ $or: [{ conversation: { $in: conversationIds } }, { sender: req.params.id }] }),
-      Conversation.deleteMany({ _id: { $in: conversationIds } }),
-      Notification.deleteMany({ $or: [{ recipient: req.params.id }, { actor: req.params.id }] }),
-      SocialPost.deleteMany({ author: req.params.id }),
-      // Targeted filters so deleting one account never rewrites every document.
-      SocialPost.updateMany(
-        { $or: [{ likes: req.params.id }, { reposts: req.params.id }, { "comments.user": req.params.id }] },
-        { $pull: { likes: req.params.id, reposts: req.params.id, comments: { user: req.params.id } } }
-      ),
-      Group.updateMany({ members: req.params.id }, { $pull: { members: req.params.id } }),
-      Group.deleteMany({ admin: req.params.id, members: { $size: 0 } }),
-      LibraryItem.deleteMany({ user: req.params.id }),
-      ReadingProgress.deleteMany({ user: req.params.id }),
-      Interaction.deleteMany({ user: req.params.id }),
-      User.updateMany({ $or: [{ followers: req.params.id }, { followings: req.params.id }] }, { $pull: { followers: req.params.id, followings: req.params.id } }),
-      revokeAllSessions(req.params.id, { reason: "account-deleted" }),
-    ]);
+    // The account and its sessions go now; everything it owned is removed by
+    // a retried background job (it can be millions of rows).
+    await revokeAllSessions(req.params.id, { reason: "account-deleted" });
     await User.findByIdAndDelete(req.params.id);
+    await enqueue("users.purge", { userId: req.params.id }, { jobId: `users-purge-${req.params.id}` });
     if (req.user.id === req.params.id) clearAuthCookies(res);
     res.status(200).json({ message: "Account deleted successfully" });
   } catch (err) {

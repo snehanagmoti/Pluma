@@ -11,6 +11,8 @@ describeIfRedis("with Redis", () => {
   let createRateLimiter;
   let cache;
   let realtime;
+  let jobs;
+  let jobHandlers;
 
   beforeAll(async () => {
     process.env.REDIS_URL = REDIS_URL;
@@ -19,6 +21,8 @@ describeIfRedis("with Redis", () => {
       createRateLimiter = require("../src/middleware/rateLimiter");
       cache = require("../src/services/recommendationCache");
       realtime = require("../src/realtime");
+      jobs = require("../src/jobs/queue");
+      jobHandlers = require("../src/jobs/handlers");
     });
     for (let i = 0; i < 50 && redis.status !== "ready"; i += 1) await new Promise(r => setTimeout(r, 100));
     expect(redis.status).toBe("ready");
@@ -27,6 +31,7 @@ describeIfRedis("with Redis", () => {
 
   afterAll(async () => {
     delete process.env.REDIS_URL;
+    if (jobs) await jobs.close();
     if (redis) await redis.quit();
   });
 
@@ -74,5 +79,20 @@ describeIfRedis("with Redis", () => {
       await Promise.all(clients.map(client => client.quit().catch(() => undefined)));
       await Promise.all(servers.map(server => new Promise(resolve => server.close(() => resolve()))));
     }
+  });
+
+  it("runs queued jobs durably through BullMQ with retries", async () => {
+    const seen = [];
+    jobHandlers["test.flaky"] = async data => {
+      seen.push(data.n);
+      if (seen.length === 1) throw new Error("first attempt fails");
+      return data.n;
+    };
+    const accepted = await jobs.enqueue("test.flaky", { n: 7 }, { backoff: { type: "fixed", delay: 50 } });
+    expect(accepted.durable).toBe(true);
+    jobs.startWorker({ concurrency: 1 });
+    for (let i = 0; i < 100 && seen.length < 2; i += 1) await new Promise(r => setTimeout(r, 100));
+    expect(seen).toEqual([7, 7]);
+    delete jobHandlers["test.flaky"];
   });
 });
