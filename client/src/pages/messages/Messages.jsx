@@ -5,6 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import Topbar from "../../components/topbar/Topbar";
 import Sidebar from "../../components/sidebar/Sidebar";
 import API from "../../config/axios";
+import { getSocket, useSocketConnected, useSocketEvent } from "../../realtime/socket";
 import "./Messages.css";
 
 const avatarFor = user => user?.avatar || user?.profilePicture;
@@ -22,6 +23,9 @@ export default function Messages() {
   const [people, setPeople] = useState([]);
   const [peopleQuery, setPeopleQuery] = useState("");
   const messagesEndRef = useRef(null);
+  const [typingUntil, setTypingUntil] = useState(0);
+  const lastTypingSentRef = useRef(0);
+  const realtimeUp = useSocketConnected();
 
   const fetchConversations = async () => {
     const res = await API.get("/messages/conversations");
@@ -39,9 +43,10 @@ export default function Messages() {
       }
     };
     load();
-    const poll = setInterval(fetchConversations, 15000);
+    if (realtimeUp) return undefined;
+    const poll = setInterval(fetchConversations, 30000);
     return () => clearInterval(poll);
-  }, [conversationId, navigate]);
+  }, [conversationId, navigate, realtimeUp]);
 
   useEffect(() => {
     if (!conversationId) {
@@ -54,9 +59,38 @@ export default function Messages() {
       fetchConversations();
     };
     fetchMessages();
-    const poll = setInterval(fetchMessages, 8000);
+    setTypingUntil(0);
+    if (realtimeUp) return undefined;
+    const poll = setInterval(fetchMessages, 15000);
     return () => clearInterval(poll);
-  }, [conversationId]);
+  }, [conversationId, realtimeUp]);
+
+  // New messages arrive over the socket. For the open conversation, refetch
+  // (which also marks them read); otherwise refresh the inbox for unread dots.
+  useSocketEvent("message:new", ({ conversationId: target, message }) => {
+    if (target === conversationId) {
+      setMessages(current => (current.some(item => item._id === message._id) ? current : [...current, message]));
+      setTypingUntil(0);
+      API.get(`/messages/conversations/${target}/messages`).then(() => fetchConversations()).catch(() => undefined);
+    } else {
+      fetchConversations().catch(() => undefined);
+    }
+  });
+  useSocketEvent("typing", ({ conversationId: target }) => {
+    if (target === conversationId) setTypingUntil(Date.now() + 3500);
+  });
+  useEffect(() => {
+    if (!typingUntil) return undefined;
+    const timer = setTimeout(() => setTypingUntil(0), Math.max(0, typingUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [typingUntil]);
+
+  const announceTyping = () => {
+    const now = Date.now();
+    if (!conversationId || now - lastTypingSentRef.current < 2500) return;
+    lastTypingSentRef.current = now;
+    getSocket().emit("typing", { conversationId });
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -96,7 +130,7 @@ export default function Messages() {
     setSending(true);
     try {
       const res = await API.post(`/messages/conversations/${conversationId}/messages`, { text: outgoing });
-      setMessages(current => [...current, res.data]);
+      setMessages(current => (current.some(item => item._id === res.data._id) ? current : [...current, res.data]));
       fetchConversations();
     } finally {
       setSending(false);
@@ -138,7 +172,7 @@ export default function Messages() {
                 <header className="messagesThreadHeader">
                   <button className="messagesBack" onClick={() => navigate("/messages")}><FaArrowLeft /></button>
                   <div className="messagesAvatar">{avatarFor(activePerson) ? <img src={avatarFor(activePerson)} alt="" /> : activePerson.username.charAt(0).toUpperCase()}</div>
-                  <div><strong>{activePerson.username}</strong><span>Pluma private message</span></div>
+                  <div><strong>{activePerson.username}</strong><span>{typingUntil ? "typing…" : "Pluma private message"}</span></div>
                   <button className="messagesThreadMore"><MdMoreHoriz /></button>
                 </header>
                 <div className="messagesThreadBody">
@@ -161,7 +195,7 @@ export default function Messages() {
                   <div ref={messagesEndRef} />
                 </div>
                 <form className="messagesComposer" onSubmit={sendMessage}>
-                  <textarea value={messageText} onChange={event => setMessageText(event.target.value)} onKeyDown={event => {
+                  <textarea value={messageText} onChange={event => { setMessageText(event.target.value); announceTyping(); }} onKeyDown={event => {
                     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(event); }
                   }} placeholder={`Message ${activePerson.username}…`} rows={2} maxLength={2000} />
                   <button type="submit" disabled={!messageText.trim() || sending}><FaPaperPlane /></button>

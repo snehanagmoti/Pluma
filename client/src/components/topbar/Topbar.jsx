@@ -5,6 +5,7 @@ import { HiHome } from "react-icons/hi";
 import { MdSettings, MdPerson, MdBookmark } from "react-icons/md";
 import { useNavigate } from "react-router-dom";
 import API, { logout } from "../../config/axios";
+import { useSocketConnected, useSocketEvent } from "../../realtime/socket";
 import { useTheme } from "../../context/ThemeContext";
 
 export default function Topbar({ setQuery }) {
@@ -51,11 +52,19 @@ export default function Topbar({ setQuery }) {
     }
   };
 
+  // Live updates arrive over the socket; refetch whenever it (re)connects
+  // to catch anything missed, and poll slowly only while it is down.
+  const realtimeUp = useSocketConnected();
+  useSocketEvent("notification:new", notification => {
+    setNotifications(current => [notification, ...current.filter(item => item._id !== notification._id)].slice(0, 50));
+    setUnreadCount(count => count + 1);
+  });
   useEffect(() => {
     fetchNotifications();
-    const poll = setInterval(fetchNotifications, 30000);
+    if (realtimeUp) return undefined;
+    const poll = setInterval(fetchNotifications, 60000);
     return () => clearInterval(poll);
-  }, []);
+  }, [realtimeUp]);
 
   const openNotification = async notification => {
     try {

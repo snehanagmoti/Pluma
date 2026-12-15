@@ -6,6 +6,7 @@ const Message = require("../models/Message");
 const User = require("../models/User");
 const { verifyToken } = require("../middleware/auth");
 const { createNotification } = require("../utils/notifications");
+const realtime = require("../realtime");
 
 const hasParticipant = (conversation, userId) =>
   conversation.participants.some(participant => participant.toString() === userId);
@@ -104,6 +105,8 @@ router.post("/conversations/:id/messages", verifyToken, async (req, res) => {
     const populated = await Message.findById(message._id)
       .populate("sender", "username avatar profilePicture")
       .lean();
+    // Every participant's open tabs (including the sender's other tabs).
+    realtime.emitToUsers(conversation.participants, "message:new", { conversationId: String(conversation._id), message: populated });
     res.status(201).json(populated);
   } catch (error) {
     res.status(500).json({ message: "Failed to send message" });
