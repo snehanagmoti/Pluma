@@ -210,5 +210,10 @@ BookSchema.index({ title: "text", desc: "text", genres: "text" });
 BookSchema.index({ privacy: 1, status: 1, createdAt: -1 });
 BookSchema.index({ userId: 1, updatedAt: -1 });
 BookSchema.index({ views: -1, addedByCount: -1, createdAt: -1 });
+// Public listings filter on { privacy: "public", status: "published" } (legacy
+// documents without a status are backfilled by scripts/migrations), so every
+// listing/candidate query below is an index scan that stops at the page limit.
+BookSchema.index({ privacy: 1, status: 1, views: -1, createdAt: -1 }); // trending + recommendation candidates
+BookSchema.index({ genres: 1, privacy: 1, status: 1, createdAt: -1 }); // genre pages
 
 module.exports = mongoose.model("Book", BookSchema);

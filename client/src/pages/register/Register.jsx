@@ -83,7 +83,7 @@ export default function Register() {
               <input placeholder="Email" required ref={email} className="loginInput" type="email" />
             </div>
             <div className="inputGroup">
-              <input placeholder="Password" required ref={password} className="loginInput" type="password" minLength="6" />
+              <input placeholder="Password" required ref={password} className="loginInput" type="password" minLength="8" maxLength="128" autoComplete="new-password" />
             </div>
             <div className="inputGroup">
               <input placeholder="Confirm Password" required ref={passwordAgain} className="loginInput" type="password" />

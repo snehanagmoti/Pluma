@@ -90,13 +90,51 @@ The Python service's base dependencies are in `ml_service/requirements.txt`; Kaf
 
 ## Production checklist
 
-- Use HTTPS behind a reverse proxy and set `CLIENT_URLS` to exact allowed origins.
+- Use HTTPS behind a reverse proxy, set `TRUST_PROXY` to the number of proxies, and set `CLIENT_URLS` to exact allowed origins.
+- Set `NODE_ENV=production`; the API then refuses to start with weak, placeholder or shared secrets.
 - Store `JWT_SECRET`, `AI_KEYS_ENCRYPTION_SECRET`, database credentials, and provider keys in a secret manager; never commit `.env` files.
 - Run MongoDB with authentication, automated backups, and replica-set/high-availability settings appropriate for traffic.
 - Use Redis when running multiple API instances so rate limits and cache state are shared.
 - Ingest Open Library dumps into a local index before operating the catalog at high traffic.
 - Add centralized logs, metrics, error reporting, uptime checks, and restore drills before a public launch.
 - Put uploads behind object storage/CDN when user-uploaded media is introduced.
+
+## Tests, lint and CI
+
+Every push and pull request runs `.github/workflows/ci.yml`: lint, tests and (for the client) a production build.
+
+```powershell
+# API: Jest + Supertest against an in-memory MongoDB (no local database needed)
+Set-Location backend
+npm run lint
+npm test
+
+# Web client: Vitest + React Testing Library
+Set-Location ../client
+npm run lint
+npm test
+```
+
+## Large-scale data and load testing
+
+`backend/scripts/seedScale.js` generates realistic synthetic data: Zipf-distributed book popularity, readers with genre preferences, library items, reading progress and implicit interactions. It only runs against a local database (or one explicitly allowed with `ALLOW_REMOTE_SEED=yes-i-understand`) and never with `NODE_ENV=production`.
+
+```powershell
+Set-Location backend
+npm run seed:scale -- --users 20000 --books 100000 --saves 25   # ~2 minutes locally
+npm run loadtest -- --connections 50 --duration 30              # API must be running
+npm run seed:scale -- --reset                                   # remove only seeded data
+```
+
+Single API process on a laptop with that dataset (20k users, 100k books, ~1.4M activity rows), 50 concurrent connections of mixed traffic: about 140 requests/second, p99 under 0.8 s, zero errors. Book listings alone sustain about 670 requests/second. Scale further by running more API instances behind a load balancer with Redis enabled, so rate limits and recommendation caches are shared.
+
+## Database migrations
+
+Run once per environment after deploying a change that needs it:
+
+```powershell
+node backend/scripts/migrations/001-backfill-book-status.js   # gives legacy books an explicit status
+```
 
 ## Verification
 

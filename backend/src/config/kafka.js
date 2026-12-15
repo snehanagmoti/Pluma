@@ -1,4 +1,5 @@
 const { Kafka } = require("kafkajs");
+const logger = require("../utils/logger");
 const enabled = Boolean(process.env.KAFKA_BROKERS);
 let producer = null;
 let ready = false;
@@ -14,10 +15,10 @@ const connectKafka = async () => {
     producer = kafka.producer();
     await producer.connect();
     ready = true;
-    console.log("Connected to Kafka producer");
+    logger.info("Connected to Kafka producer");
   } catch (err) {
     ready = false;
-    console.warn("Kafka unavailable; durable MongoDB flows remain active:", err.message);
+    logger.warn({ err: err.message }, "Kafka unavailable; durable MongoDB flows remain active");
   }
 };
 
@@ -30,7 +31,7 @@ const emitEvent = async (topic, message) => {
     });
     return true;
   } catch (err) {
-    console.warn(`Failed to emit Kafka event to ${topic}:`, err.message);
+    logger.warn({ err: err.message, topic }, "Failed to emit Kafka event");
     return false;
   }
 };
