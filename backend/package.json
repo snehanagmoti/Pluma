@@ -10,7 +10,10 @@
     "seed": "node src/seed.js",
     "seed:scale": "node scripts/seedScale.js",
     "db:reset": "node reset_db.js",
-    "loadtest": "node scripts/loadTest.js"
+    "loadtest": "node scripts/loadTest.js",
+    "migrate": "node scripts/migrate.js",
+    "db:indexes": "node scripts/ensureIndexes.js",
+    "release": "npm run migrate && npm run db:indexes"
   },
   "keywords": [],
   "author": "",
@@ -24,6 +27,7 @@
     "@langchain/openai": "^1.5.10",
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",

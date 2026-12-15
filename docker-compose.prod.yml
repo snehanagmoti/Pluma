@@ -1,0 +1,68 @@
+# Production-like stack on one machine: the Pluma image plus MongoDB (as a
+# single-node replica set, like Atlas) and Redis for shared rate limits/caches.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# .env.prod must define JWT_SECRET and AI_KEYS_ENCRYPTION_SECRET (32+ random chars each).
+# In real deployments use a managed MongoDB (Atlas) and Redis instead of these containers.
+services:
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok }"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  release:
+    build: .
+    command: ["npm", "run", "release"]
+    environment: &app-env
+      NODE_ENV: production
+      MONGO_URI: mongodb://mongo:27017/pluma?replicaSet=rs0
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.prod}
+      AI_KEYS_ENCRYPTION_SECRET: ${AI_KEYS_ENCRYPTION_SECRET:?set AI_KEYS_ENCRYPTION_SECRET in .env.prod}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      CLIENT_URLS: ${PUBLIC_URL:-http://localhost:8080}
+      # Plain HTTP on localhost; behind HTTPS leave this unset (secure cookies).
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MONGO_AUTO_INDEX: "false"
+      OPEN_LIBRARY_USER_AGENT: ${OPEN_LIBRARY_USER_AGENT:-Pluma/1.0}
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  app:
+    build: .
+    environment:
+      <<: *app-env
+      TRUST_PROXY: "false"
+    ports:
+      - "8080:5000"
+    depends_on:
+      release:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+volumes:
+  mongo_data:
+  redis_data:
