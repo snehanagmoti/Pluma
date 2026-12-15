@@ -1,4 +1,6 @@
 const router = require("express").Router();
+const { validateObjectIdParam } = require("../middleware/validateObjectId");
+router.param("id", validateObjectIdParam);
 const Conversation = require("../models/Conversation");
 const Message = require("../models/Message");
 const User = require("../models/User");

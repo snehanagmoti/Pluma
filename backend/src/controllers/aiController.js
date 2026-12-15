@@ -1,6 +1,7 @@
 // src/controllers/aiController.js
 // Refactored to use LangChain for multi-model support (BYOK)
 // while preserving all existing endpoints and adding new agentic features.
+const logger = require("../utils/logger");
 
 const { invoke, chainInvoke, resolveModel } = require("../utils/langchainService");
 const { buildRAGContext, generateChapterSummary, extractCharacters, extractLocations } = require("../utils/storyContextRAG");
@@ -79,7 +80,7 @@ const writeAssist = async (req, res) => {
     const result = await invoke(prompt, { task: "draft", userPrefs, userApiKeys });
     res.status(200).json({ result, source: "langchain" });
   } catch (err) {
-    console.error("AI write-assist error:", err);
+    logger.error({ err }, "AI write-assist error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -197,7 +198,7 @@ const generateStory = async (req, res) => {
     if (!Array.isArray(parsedData) || parsedData.length === 0 || parsedData.length > 20) throw new Error("AI returned an invalid chapter list");
     res.status(200).json({ chapters: parsedData });
   } catch (err) {
-    console.error("AI generate-story error:", err);
+    logger.error({ err }, "AI generate-story error");
     res.status(500).json({ message: "Failed to generate story" });
   }
 };
@@ -241,7 +242,7 @@ Only output the fleshed-out prose:`;
     const result = await invoke(prompt, { task: "draft", userPrefs, userApiKeys });
     res.status(200).json({ result, source: "langchain" });
   } catch (err) {
-    console.error("Flesh-it-out error:", err);
+    logger.error({ err }, "Flesh-it-out error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -309,7 +310,7 @@ Output ONLY the final polished version:`,
       source: "langchain",
     });
   } catch (err) {
-    console.error("Multi-agent write error:", err);
+    logger.error({ err }, "Multi-agent write error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -345,7 +346,7 @@ Output ONLY valid JSON array:
     const variations = parseAIJson(result);
     res.status(200).json({ variations, source: "langchain" });
   } catch (err) {
-    console.error("Generate variations error:", err);
+    logger.error({ err }, "Generate variations error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -390,7 +391,7 @@ Output ONLY valid JSON:
     const analysis = parseAIJson(result);
     res.status(200).json({ analysis, source: "langchain" });
   } catch (err) {
-    console.error("Analyze narrative error:", err);
+    logger.error({ err }, "Analyze narrative error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -405,7 +406,7 @@ const summarizeChapter = async (req, res) => {
     const summary = await generateChapterSummary(callAIWrapped, chapterTitle || "Untitled", chapterContent);
     res.status(200).json({ summary, source: "langchain" });
   } catch (err) {
-    console.error("Summarize chapter error:", err);
+    logger.error({ err }, "Summarize chapter error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -420,7 +421,7 @@ const extractStoryCharacters = async (req, res) => {
     const characters = await extractCharacters(callAIWrapped, text);
     res.status(200).json({ characters, source: "langchain" });
   } catch (err) {
-    console.error("Extract characters error:", err);
+    logger.error({ err }, "Extract characters error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -448,7 +449,7 @@ const auditChapterEndpoint = async (req, res) => {
     });
     res.status(200).json({ audit: result, source: "langchain" });
   } catch (err) {
-    console.error("Audit chapter error:", err);
+    logger.error({ err }, "Audit chapter error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -472,7 +473,7 @@ const chatWithCharacterEndpoint = async (req, res) => {
     });
     res.status(200).json({ response, source: "langchain" });
   } catch (err) {
-    console.error("Chat with character error:", err);
+    logger.error({ err }, "Chat with character error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -488,7 +489,7 @@ const extractStoryLocations = async (req, res) => {
     const locations = await extractLocations(callAIWrapped, text);
     res.status(200).json({ locations, source: "langchain" });
   } catch (err) {
-    console.error("Extract locations error:", err);
+    logger.error({ err }, "Extract locations error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -524,7 +525,7 @@ Output ONLY valid JSON:`;
     const node = parseAIJson(result);
     res.status(200).json({ node, source: "langchain" });
   } catch (err) {
-    console.error("Canvas node generation error:", err);
+    logger.error({ err }, "Canvas node generation error");
     res.status(500).json({ message: "AI service temporarily unavailable" });
   }
 };
@@ -549,7 +550,7 @@ Write two distinct continuations of 3-5 paragraphs each. Output ONLY valid JSON:
     const result = await invoke(prompt, { task: "brainstorm", userPrefs, userApiKeys });
     res.status(200).json({ ...parseAIJson(result), source: "langchain" });
   } catch (error) {
-    console.error("Branch chapter error:", error);
+    logger.error({ err: error }, "Branch chapter error");
     res.status(500).json({ message: "Failed to create alternate timelines" });
   }
 };
@@ -576,7 +577,7 @@ Output ONLY valid JSON:
     const result = await invoke(prompt, { task: "audit", userPrefs, userApiKeys });
     res.status(200).json({ ...parseAIJson(result), source: "langchain" });
   } catch (error) {
-    console.error("Beta reader error:", error);
+    logger.error({ err: error }, "Beta reader error");
     res.status(500).json({ message: "Beta readers are temporarily unavailable" });
   }
 };
@@ -605,7 +606,7 @@ Use 0-10 integers. Include every meaningful pair, but never invent a character.`
     const result = await invoke(prompt, { task: "audit", userPrefs, userApiKeys });
     res.status(200).json({ ...parseAIJson(result), source: "langchain" });
   } catch (error) {
-    console.error("Relationship analysis error:", error);
+    logger.error({ err: error }, "Relationship analysis error");
     res.status(500).json({ message: "Failed to map relationships" });
   }
 };
@@ -646,7 +647,7 @@ Return an empty findings array if the prose already shows effectively.`;
     const result = await invoke(prompt, { task: "edit", userPrefs, userApiKeys });
     res.status(200).json({ ...parseAIJson(result), source: "langchain" });
   } catch (error) {
-    console.error("Show-dont-tell error:", error);
+    logger.error({ err: error }, "Show-dont-tell error");
     res.status(500).json({ message: "Failed to analyze prose" });
   }
 };
@@ -672,7 +673,7 @@ Respect every supplied element. Start directly with polished prose; no title, no
     const content = await invoke(prompt, { task: "draft", userPrefs, userApiKeys });
     res.status(200).json({ content, source: "langchain" });
   } catch (error) {
-    console.error("Scene weave error:", error);
+    logger.error({ err: error }, "Scene weave error");
     res.status(500).json({ message: "Failed to weave scene" });
   }
 };
@@ -718,7 +719,7 @@ const updateAiSettings = async (req, res) => {
     await User.findByIdAndUpdate(userId, { $set: update }, { runValidators: true });
     res.status(200).json({ message: "AI settings updated successfully" });
   } catch (err) {
-    console.error("Update AI settings error:", err);
+    logger.error({ err }, "Update AI settings error");
     res.status(500).json({ message: "Failed to update settings" });
   }
 };
@@ -751,7 +752,7 @@ const getAiSettings = async (req, res) => {
       aiPreferences: user.aiPreferences || {},
     });
   } catch (err) {
-    console.error("Get AI settings error:", err);
+    logger.error({ err }, "Get AI settings error");
     res.status(500).json({ message: "Failed to fetch settings" });
   }
 };

@@ -1,4 +1,6 @@
 // src/controllers/userController.js
+const logger = require("../utils/logger");
+const { invalidateRecommendations } = require("../services/recommendationService");
 const User = require("../models/User");
 const Book = require("../models/Book");
 const bcrypt = require("bcrypt");
@@ -36,7 +38,7 @@ const updateUser = async (req, res) => {
 
     res.status(200).json(user);
   } catch (err) {
-    console.error("Update user error:", err);
+    logger.error({ err }, "Update user error");
     res.status(500).json({ message: "Failed to update profile" });
   }
 };
@@ -67,7 +69,7 @@ const deleteUser = async (req, res) => {
     await User.findByIdAndDelete(req.params.id);
     res.status(200).json({ message: "Account deleted successfully" });
   } catch (err) {
-    console.error("Delete user error:", err);
+    logger.error({ err }, "Delete user error");
     res.status(500).json({ message: "Failed to delete account" });
   }
 };
@@ -112,10 +114,11 @@ const addToLibrary = async (req, res) => {
       ),
       Interaction.create({ user: req.user.id, canonicalId: `pluma:${bookId}`, event: "save", context: "book-detail" }),
     ]);
+    await invalidateRecommendations(req.user.id);
     const user = await User.findById(req.params.id).select("library").lean();
     res.status(200).json({ message: "Book added to library", library: user.library });
   } catch (err) {
-    console.error("Add to library error:", err);
+    logger.error({ err }, "Add to library error");
     res.status(500).json({ message: "Failed to add book to library" });
   }
 };
@@ -136,10 +139,11 @@ const removeFromLibrary = async (req, res) => {
         Interaction.create({ user: req.user.id, canonicalId: `pluma:${bookId}`, event: "unsave", context: "library" }),
       ]);
     }
+    await invalidateRecommendations(req.user.id);
     const user = await User.findById(req.params.id).select("library").lean();
     res.status(200).json({ message: "Book removed from library", library: user?.library || [] });
   } catch (err) {
-    console.error("Remove from library error:", err);
+    logger.error({ err }, "Remove from library error");
     res.status(500).json({ message: "Failed to remove book from library" });
   }
 };

@@ -8,4 +8,10 @@ export default defineConfig({
     sourcemap: false,
     target: "es2020",
   },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test/setup.js"],
+    css: false,
+  },
 });

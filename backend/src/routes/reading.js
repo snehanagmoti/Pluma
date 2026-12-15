@@ -1,4 +1,6 @@
 const router = require("express").Router();
+const { validateObjectIdParam } = require("../middleware/validateObjectId");
+router.param("bookId", validateObjectIdParam);
 const { verifyToken } = require("../middleware/auth");
 const { getProgress, saveProgress } = require("../controllers/readingController");
 

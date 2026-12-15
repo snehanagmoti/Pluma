@@ -3,6 +3,7 @@ const Book = require("../models/Book");
 const User = require("../models/User");
 const LibraryItem = require("../models/LibraryItem");
 const Interaction = require("../models/Interaction");
+const { invalidateRecommendations } = require("../services/recommendationService");
 
 const normalizeItem = item => {
   if (item.source === "pluma" && item.book) return { ...item.book, canonicalId: item.canonicalId, libraryStatus: item.status, savedAt: item.createdAt };
@@ -37,7 +38,7 @@ const addLibraryItem = async (req, res) => {
     let snapshot = {};
     if (req.body.bookId) {
       if (!mongoose.isValidObjectId(req.body.bookId)) return res.status(400).json({ message: "Invalid book" });
-      book = await Book.findOne({ _id: req.body.bookId, $or: [{ privacy: "public" }, { userId: req.user.id }] }).lean();
+      book = await Book.findOne({ _id: req.body.bookId, $or: [{ privacy: "public" }, { userId: req.user.id }] }).select("title authorName desc cover genres rating ratingCount").lean();
       if (!book) return res.status(404).json({ message: "Book not found" });
       source = "pluma";
       canonicalId = `pluma:${book._id}`;
@@ -64,7 +65,8 @@ const addLibraryItem = async (req, res) => {
     const existing = await LibraryItem.exists({ user: req.user.id, canonicalId });
     const item = await LibraryItem.findOneAndUpdate(
       { user: req.user.id, canonicalId },
-      { $set: { source, book: book?._id || null, externalKey, snapshot, status: "saved" } },
+      // Re-saving refreshes metadata but must not reset reading status.
+      { $set: { source, book: book?._id || null, externalKey, snapshot }, $setOnInsert: { status: "saved" } },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     ).lean();
     if (source === "pluma" && !existing) {
@@ -74,6 +76,7 @@ const addLibraryItem = async (req, res) => {
       ]);
     }
     Interaction.create({ user: req.user.id, canonicalId, event: "save", context: "catalog" }).catch(() => undefined);
+    await invalidateRecommendations(req.user.id);
     res.status(201).json({ item: normalizeItem({ ...item, book }) });
   } catch (error) {
     res.status(500).json({ message: "Could not save this book" });
@@ -91,6 +94,7 @@ const removeLibraryItem = async (req, res) => {
     ]);
   }
   Interaction.create({ user: req.user.id, canonicalId, event: "unsave", context: "library" }).catch(() => undefined);
+  await invalidateRecommendations(req.user.id);
   res.status(200).json({ message: "Removed from library" });
 };
 
@@ -102,6 +106,7 @@ const updateLibraryItem = async (req, res) => {
   if (Number.isFinite(rating)) update.rating = rating;
   const item = await LibraryItem.findOneAndUpdate({ user: req.user.id, canonicalId: decodeURIComponent(req.params.canonicalId || "") }, { $set: update }, { new: true }).lean();
   if (!item) return res.status(404).json({ message: "Library item not found" });
+  await invalidateRecommendations(req.user.id);
   res.status(200).json({ item });
 };
 

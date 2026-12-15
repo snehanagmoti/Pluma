@@ -58,7 +58,7 @@ export default function BookCard({ book, onSave, saved = false }) {
           </div>
           <div className="bookCardStat">
             <FaHeart className="bookCardStatIconHeart" />
-            <span>{book.likes?.length || 0}</span>
+            <span>{book.likesCount ?? book.likes?.length ?? 0}</span>
           </div>
           {onSave && <button className={`bookCardSave ${saved ? "saved" : ""}`} onClick={event => { event.stopPropagation(); onSave(book); }}>{saved ? "Saved" : "+ Library"}</button>}
         </div>
