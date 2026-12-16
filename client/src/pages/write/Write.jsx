@@ -4,10 +4,15 @@ import Topbar from "../../components/topbar/Topbar";
 import API from "../../config/axios";
 import RelationshipWeb from "../../components/relationshipWeb/RelationshipWeb";
 import { useNavigate, useParams } from "react-router-dom";
-import { FaPlus, FaTrash, FaMagic, FaFeatherAlt, FaCheckCircle, FaUserFriends, FaGlobeAmericas, FaBookOpen, FaChartLine, FaComments, FaShieldAlt, FaMapMarkerAlt, FaColumns, FaCodeBranch, FaHeadphones, FaPlay, FaStop } from "react-icons/fa";
-import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdExplore, MdGroups, MdHighlight, MdHub, MdAlternateEmail } from "react-icons/md";
+import { FaPlus, FaTrash, FaMagic, FaFeatherAlt, FaCheckCircle, FaBookOpen, FaChartLine, FaComments, FaShieldAlt, FaColumns, FaCodeBranch, FaHeadphones, FaPlay, FaStop } from "react-icons/fa";
+import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdGroups, MdHighlight, MdHub, MdAlternateEmail } from "react-icons/md";
 import ReactQuill from "react-quill-new";
 import useChapterSync from "./useChapterSync";
+import StoryBiblePanel from "./StoryBiblePanel";
+import useSoundscape from "./useSoundscape";
+import CharacterChatModal from "./modals/CharacterChatModal";
+import WritersRoomModal from "./modals/WritersRoomModal";
+import StoryGeneratorModal from "./modals/StoryGeneratorModal";
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -64,12 +69,6 @@ export default function Write() {
     tone: "",
     authorStyleGuide: "",
   });
-  const [newCharacter, setNewCharacter] = useState({ name: "", description: "", traits: "" });
-  const [newWorldRule, setNewWorldRule] = useState("");
-  const [newLocation, setNewLocation] = useState({ name: "", description: "", sensoryDetails: "", significance: "" });
-  const [newFaction, setNewFaction] = useState({ name: "", description: "", members: "", goals: "" });
-  const [newItem, setNewItem] = useState({ name: "", description: "", owner: "", significance: "" });
-  const [newSnippet, setNewSnippet] = useState({ label: "", content: "", tags: "" });
 
   // ─── NEW STATE: Character Chat ───
   const [showCharacterChat, setShowCharacterChat] = useState(false);
@@ -120,8 +119,7 @@ export default function Write() {
 
   const chatMessagesRef = useRef(null);
   const quillRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const soundNodesRef = useRef([]);
+  const { startSoundscape, stopSoundscape } = useSoundscape();
   const [projectReady, setProjectReady] = useState(false);
   const chapterSync = useChapterSync({ bookId, chapters, setChapters, enabled: projectReady });
   const { markSaved } = chapterSync;
@@ -160,55 +158,6 @@ export default function Write() {
     () => loreEntries.filter(entry => currentPlainText.toLowerCase().includes(entry.label.toLowerCase())),
     [currentPlainText, loreEntries]
   );
-
-  const stopSoundscape = () => {
-    soundNodesRef.current.forEach(node => {
-      try { node.stop?.(); } catch (error) {}
-      try { node.disconnect?.(); } catch (error) {}
-    });
-    soundNodesRef.current = [];
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
-    }
-  };
-
-  const startSoundscape = (soundscape = "rain") => {
-    stopSoundscape();
-    if (soundscape === "silence") return;
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const master = context.createGain();
-    master.gain.value = 0.035;
-    master.connect(context.destination);
-
-    if (soundscape === "space") {
-      const oscillator = context.createOscillator();
-      const filter = context.createBiquadFilter();
-      oscillator.type = "sine";
-      oscillator.frequency.value = 82;
-      filter.type = "lowpass";
-      filter.frequency.value = 240;
-      oscillator.connect(filter).connect(master);
-      oscillator.start();
-      soundNodesRef.current = [oscillator, filter, master];
-    } else {
-      const buffer = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-      const noise = context.createBufferSource();
-      const filter = context.createBiquadFilter();
-      noise.buffer = buffer;
-      noise.loop = true;
-      filter.type = soundscape === "fireplace" ? "bandpass" : soundscape === "ocean" ? "lowpass" : "highpass";
-      filter.frequency.value = soundscape === "city" ? 900 : soundscape === "forest" ? 1400 : soundscape === "ocean" ? 420 : 1800;
-      noise.connect(filter).connect(master);
-      noise.start();
-      soundNodesRef.current = [noise, filter, master];
-    }
-    audioContextRef.current = context;
-  };
 
   // The database is the source of truth; localStorage is only an emergency,
   // per-project recovery copy for offline/browser-crash protection.
@@ -329,14 +278,6 @@ export default function Write() {
     }, 0);
     return () => clearTimeout(insertTimer);
   }, [activeChapterIdx, bookId]);
-
-  useEffect(() => () => {
-    soundNodesRef.current.forEach(node => {
-      try { node.stop?.(); } catch (error) {}
-      try { node.disconnect?.(); } catch (error) {}
-    });
-    audioContextRef.current?.close().catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!quillRef.current || loreEntries.length === 0) return;
@@ -523,44 +464,6 @@ export default function Write() {
   // ═══════════════════════════════════════════════════════════
   // NEW HANDLERS — Agentic Features
   // ═══════════════════════════════════════════════════════════
-
-  // ── Story Context (RAG) Handlers ──
-  const handleAddCharacter = () => {
-    if (!newCharacter.name.trim()) return;
-    const char = {
-      name: newCharacter.name.trim(),
-      description: newCharacter.description.trim(),
-      traits: newCharacter.traits.split(",").map(t => t.trim()).filter(Boolean),
-    };
-    setStoryContext(prev => ({
-      ...prev,
-      characters: [...prev.characters, char],
-    }));
-    setNewCharacter({ name: "", description: "", traits: "" });
-  };
-
-  const handleRemoveCharacter = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      characters: prev.characters.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddWorldRule = () => {
-    if (!newWorldRule.trim()) return;
-    setStoryContext(prev => ({
-      ...prev,
-      worldRules: [...prev.worldRules, newWorldRule.trim()],
-    }));
-    setNewWorldRule("");
-  };
-
-  const handleRemoveWorldRule = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      worldRules: prev.worldRules.filter((_, i) => i !== idx),
-    }));
-  };
 
   const handleAutoExtractCharacters = async () => {
     const allContent = chapters.map(ch => ch.content).join("\n");
@@ -785,90 +688,6 @@ export default function Write() {
     setAuditLoading(false);
   };
 
-  // ── Location Handler ──
-  const handleAddLocation = () => {
-    if (!newLocation.name.trim()) return;
-    setStoryContext(prev => ({
-      ...prev,
-      locations: [...(prev.locations || []), {
-        name: newLocation.name.trim(),
-        description: newLocation.description.trim(),
-        sensoryDetails: newLocation.sensoryDetails.trim(),
-        significance: newLocation.significance.trim(),
-      }],
-    }));
-    setNewLocation({ name: "", description: "", sensoryDetails: "", significance: "" });
-  };
-
-  const handleRemoveLocation = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      locations: (prev.locations || []).filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddFaction = () => {
-    if (!newFaction.name.trim()) return;
-    setStoryContext(prev => ({
-      ...prev,
-      factions: [...(prev.factions || []), {
-        name: newFaction.name.trim(),
-        description: newFaction.description.trim(),
-        members: newFaction.members.split(",").map(member => member.trim()).filter(Boolean),
-        goals: newFaction.goals.trim(),
-      }],
-    }));
-    setNewFaction({ name: "", description: "", members: "", goals: "" });
-  };
-
-  const handleRemoveFaction = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      factions: (prev.factions || []).filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddItem = () => {
-    if (!newItem.name.trim()) return;
-    setStoryContext(prev => ({
-      ...prev,
-      items: [...(prev.items || []), {
-        name: newItem.name.trim(),
-        description: newItem.description.trim(),
-        owner: newItem.owner.trim(),
-        significance: newItem.significance.trim(),
-      }],
-    }));
-    setNewItem({ name: "", description: "", owner: "", significance: "" });
-  };
-
-  const handleRemoveItem = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      items: (prev.items || []).filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleAddSnippet = () => {
-    if (!newSnippet.label.trim()) return;
-    setStoryContext(prev => ({
-      ...prev,
-      snippets: [...(prev.snippets || []), {
-        label: newSnippet.label.trim(),
-        content: newSnippet.content.trim(),
-        tags: newSnippet.tags.split(",").map(tag => tag.trim()).filter(Boolean),
-      }],
-    }));
-    setNewSnippet({ label: "", content: "", tags: "" });
-  };
-
-  const handleRemoveSnippet = (idx) => {
-    setStoryContext(prev => ({
-      ...prev,
-      snippets: (prev.snippets || []).filter((_, i) => i !== idx),
-    }));
-  };
-
   const insertIntoActiveChapter = (text) => {
     if (!text) return;
     const editor = quillRef.current?.getEditor?.();
@@ -1067,233 +886,15 @@ export default function Write() {
               </div>
             </div>
 
-            {/* ─── NEW: Story Context Panel (RAG) ─── */}
-            <div className="storyContextSection">
-              <button
-                className="contextToggleBtn"
-                onClick={() => setShowContextPanel(!showContextPanel)}
-              >
-                <FaBookOpen />
-                Story Bible {storyContext.characters.length > 0 && `(${storyContext.characters.length} characters)`}
-                <span className="ragBadge">RAG</span>
-                <span className={`contextArrow ${showContextPanel ? "open" : ""}`}>▼</span>
-              </button>
-
-              {showContextPanel && (
-                <div className="contextPanelContent">
-                  <p className="contextHelpText">
-                    The AI reads this context with every request to maintain consistency across your story.
-                  </p>
-
-                  {/* Characters */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <FaUserFriends /> <span>Characters</span>
-                      <button className="contextAutoBtn" onClick={handleAutoExtractCharacters} disabled={aiLoading}>
-                        <MdAutoAwesome /> Auto-detect
-                      </button>
-                    </div>
-                    <div className="characterChips">
-                      {storyContext.characters.map((char, i) => (
-                        <div key={i} className="characterChip">
-                          <div className="characterChipName">{char.name}</div>
-                          {char.description && <div className="characterChipDesc">{char.description}</div>}
-                           {char.traits?.length > 0 && (
-                             <div className="characterChipTraits">
-                               {char.traits.map((t, j) => <span key={j} className="traitTag">{t}</span>)}
-                             </div>
-                           )}
-                           <button className="characterChatBtn" onClick={() => openCharacterChat(char.name)}>
-                             <FaComments /> Chat
-                           </button>
-                           <button className="characterRemoveBtn" onClick={() => handleRemoveCharacter(i)}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="addCharacterForm">
-                      <input
-                        placeholder="Name"
-                        value={newCharacter.name}
-                        onChange={e => setNewCharacter({ ...newCharacter, name: e.target.value })}
-                        className="contextInput contextInputSmall"
-                      />
-                      <input
-                        placeholder="Description"
-                        value={newCharacter.description}
-                        onChange={e => setNewCharacter({ ...newCharacter, description: e.target.value })}
-                        className="contextInput"
-                      />
-                      <input
-                        placeholder="Traits (comma-separated)"
-                        value={newCharacter.traits}
-                        onChange={e => setNewCharacter({ ...newCharacter, traits: e.target.value })}
-                        className="contextInput"
-                      />
-                      <button className="contextAddBtn" onClick={handleAddCharacter}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* Locations */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <FaMapMarkerAlt /> <span>Locations</span>
-                    </div>
-                    <div className="codexCardGrid">
-                      {(storyContext.locations || []).map((location, i) => (
-                        <div key={`${location.name}-${i}`} className="codexCard codexCardLocation">
-                          <strong>{location.name}</strong>
-                          {location.description && <p>{location.description}</p>}
-                          {location.sensoryDetails && <small><b>Sensory:</b> {location.sensoryDetails}</small>}
-                          {location.significance && <small><b>Story role:</b> {location.significance}</small>}
-                          <button className="codexRemoveBtn" onClick={() => handleRemoveLocation(i)} aria-label={`Remove ${location.name}`}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="codexEntryForm">
-                      <input className="contextInput contextInputSmall" placeholder="Location name" value={newLocation.name} onChange={e => setNewLocation({ ...newLocation, name: e.target.value })} />
-                      <input className="contextInput" placeholder="Description" value={newLocation.description} onChange={e => setNewLocation({ ...newLocation, description: e.target.value })} />
-                      <input className="contextInput" placeholder="Sensory details" value={newLocation.sensoryDetails} onChange={e => setNewLocation({ ...newLocation, sensoryDetails: e.target.value })} />
-                      <input className="contextInput" placeholder="Plot significance" value={newLocation.significance} onChange={e => setNewLocation({ ...newLocation, significance: e.target.value })} />
-                      <button className="contextAddBtn" onClick={handleAddLocation}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* Factions */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <FaUserFriends /> <span>Factions</span>
-                    </div>
-                    <div className="codexCardGrid">
-                      {(storyContext.factions || []).map((faction, i) => (
-                        <div key={`${faction.name}-${i}`} className="codexCard codexCardFaction">
-                          <strong>{faction.name}</strong>
-                          {faction.description && <p>{faction.description}</p>}
-                          {faction.members?.length > 0 && <small><b>Members:</b> {faction.members.join(", ")}</small>}
-                          {faction.goals && <small><b>Goal:</b> {faction.goals}</small>}
-                          <button className="codexRemoveBtn" onClick={() => handleRemoveFaction(i)} aria-label={`Remove ${faction.name}`}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="codexEntryForm">
-                      <input className="contextInput contextInputSmall" placeholder="Faction name" value={newFaction.name} onChange={e => setNewFaction({ ...newFaction, name: e.target.value })} />
-                      <input className="contextInput" placeholder="Description" value={newFaction.description} onChange={e => setNewFaction({ ...newFaction, description: e.target.value })} />
-                      <input className="contextInput" placeholder="Members (comma-separated)" value={newFaction.members} onChange={e => setNewFaction({ ...newFaction, members: e.target.value })} />
-                      <input className="contextInput" placeholder="Goals" value={newFaction.goals} onChange={e => setNewFaction({ ...newFaction, goals: e.target.value })} />
-                      <button className="contextAddBtn" onClick={handleAddFaction}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* Important Items */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <MdExplore /> <span>Important Items</span>
-                    </div>
-                    <div className="codexCardGrid">
-                      {(storyContext.items || []).map((item, i) => (
-                        <div key={`${item.name}-${i}`} className="codexCard codexCardItem">
-                          <strong>{item.name}</strong>
-                          {item.description && <p>{item.description}</p>}
-                          {item.owner && <small><b>Owner:</b> {item.owner}</small>}
-                          {item.significance && <small><b>Story role:</b> {item.significance}</small>}
-                          <button className="codexRemoveBtn" onClick={() => handleRemoveItem(i)} aria-label={`Remove ${item.name}`}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="codexEntryForm">
-                      <input className="contextInput contextInputSmall" placeholder="Item name" value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} />
-                      <input className="contextInput" placeholder="Description" value={newItem.description} onChange={e => setNewItem({ ...newItem, description: e.target.value })} />
-                      <input className="contextInput" placeholder="Owner" value={newItem.owner} onChange={e => setNewItem({ ...newItem, owner: e.target.value })} />
-                      <input className="contextInput" placeholder="Plot significance" value={newItem.significance} onChange={e => setNewItem({ ...newItem, significance: e.target.value })} />
-                      <button className="contextAddBtn" onClick={handleAddItem}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* Lore Snippets */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <FaBookOpen /> <span>Lore Snippets</span>
-                    </div>
-                    <div className="codexCardGrid">
-                      {(storyContext.snippets || []).map((snippet, i) => (
-                        <div key={`${snippet.label}-${i}`} className="codexCard codexCardSnippet">
-                          <strong>{snippet.label}</strong>
-                          {snippet.content && <p>{snippet.content}</p>}
-                          {snippet.tags?.length > 0 && (
-                            <div className="codexTags">{snippet.tags.map((tag, tagIdx) => <span key={`${tag}-${tagIdx}`}>{tag}</span>)}</div>
-                          )}
-                          <button className="codexRemoveBtn" onClick={() => handleRemoveSnippet(i)} aria-label={`Remove ${snippet.label}`}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="codexEntryForm codexSnippetForm">
-                      <input className="contextInput contextInputSmall" placeholder="Snippet label" value={newSnippet.label} onChange={e => setNewSnippet({ ...newSnippet, label: e.target.value })} />
-                      <textarea className="contextInput contextTextarea" placeholder="Lore, research, or a fact the AI should remember" rows={2} value={newSnippet.content} onChange={e => setNewSnippet({ ...newSnippet, content: e.target.value })} />
-                      <input className="contextInput" placeholder="Tags (comma-separated)" value={newSnippet.tags} onChange={e => setNewSnippet({ ...newSnippet, tags: e.target.value })} />
-                      <button className="contextAddBtn" onClick={handleAddSnippet}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* World Rules */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <FaGlobeAmericas /> <span>World Rules</span>
-                    </div>
-                    <div className="worldRulesList">
-                      {storyContext.worldRules.map((rule, i) => (
-                        <div key={i} className="worldRuleChip">
-                          <span>{rule}</span>
-                          <button onClick={() => handleRemoveWorldRule(i)}>×</button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="addWorldRuleRow">
-                      <input
-                        placeholder="e.g., Magic costs life energy"
-                        value={newWorldRule}
-                        onChange={e => setNewWorldRule(e.target.value)}
-                        className="contextInput"
-                        onKeyDown={e => e.key === "Enter" && handleAddWorldRule()}
-                      />
-                      <button className="contextAddBtn" onClick={handleAddWorldRule}>+ Add</button>
-                    </div>
-                  </div>
-
-                  {/* Tone & Style */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <MdBrush /> <span>Tone & Style</span>
-                    </div>
-                    <input
-                      className="contextInput"
-                      placeholder="Story tone (e.g., Dark fantasy with dry humor)"
-                      value={storyContext.tone}
-                      onChange={e => setStoryContext({ ...storyContext, tone: e.target.value })}
-                    />
-                    <textarea
-                      className="contextInput contextTextarea"
-                      placeholder="Author style guide (e.g., Write like Brandon Sanderson — detailed magic systems, epic scale, witty dialogue)"
-                      value={storyContext.authorStyleGuide}
-                      onChange={e => setStoryContext({ ...storyContext, authorStyleGuide: e.target.value })}
-                      rows={2}
-                    />
-                  </div>
-
-                  {/* Plot Summary */}
-                  <div className="contextSubSection">
-                    <div className="contextSubHeader">
-                      <MdAccountTree /> <span>Plot Summary (Running)</span>
-                    </div>
-                    <textarea
-                      className="contextInput contextTextarea"
-                      placeholder="Brief summary of what has happened so far in the story..."
-                      value={storyContext.plotSummary}
-                      onChange={e => setStoryContext({ ...storyContext, plotSummary: e.target.value })}
-                      rows={3}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+            <StoryBiblePanel
+              storyContext={storyContext}
+              setStoryContext={setStoryContext}
+              open={showContextPanel}
+              onToggle={() => setShowContextPanel(value => !value)}
+              onAutoExtract={handleAutoExtractCharacters}
+              onChatWith={openCharacterChat}
+              aiLoading={aiLoading}
+            />
 
             {/* Meta Fields (existing) */}
             <div className="writeMetaSection">
@@ -1840,257 +1441,45 @@ export default function Write() {
          </div>
        )}
 
-       {/* ─── Character Chat Modal ─── */}
-       {showCharacterChat && (
-         <div className="modalOverlay" onClick={() => !chatLoading && setShowCharacterChat(false)}>
-           <div className="modalContent characterChatModal" onClick={e => e.stopPropagation()}>
-             <div className="characterChatHeader">
-               <div>
-                 <h2 className="modalTitle"><FaComments /> Character Chat</h2>
-                 <p>Interview a character using the personality and lore saved in your Story Bible.</p>
-               </div>
-               <button className="characterChatClose" onClick={() => setShowCharacterChat(false)} aria-label="Close character chat">
-                 <MdOutlineClose />
-               </button>
-             </div>
-
-             {(storyContext.characters || []).length > 0 ? (
-               <>
-                 <label className="characterSelectLabel" htmlFor="chatCharacter">Speaking with</label>
-                 <select
-                   id="chatCharacter"
-                   className="modalInput characterSelect"
-                   value={chatCharacter}
-                   onChange={e => {
-                     setChatCharacter(e.target.value);
-                     setChatHistory([]);
-                   }}
-                 >
-                   <option value="" disabled>Select a character</option>
-                   {storyContext.characters.map((character, i) => (
-                     <option key={`${character.name}-${i}`} value={character.name}>{character.name}</option>
-                   ))}
-                 </select>
-
-                 <div ref={chatMessagesRef} className="characterChatMessages" aria-live="polite">
-                   {chatHistory.length === 0 ? (
-                     <div className="characterChatEmpty">
-                       <FaComments />
-                       <strong>Start the conversation</strong>
-                       <span>Ask about motives, memories, relationships, or what they would do next.</span>
-                     </div>
-                   ) : chatHistory.map((message, i) => (
-                     <div key={`${message.role}-${i}`} className={`chatMessage chatMessage-${message.role}`}>
-                       <span className="chatMessageRole">{message.role === "user" ? "You" : chatCharacter}</span>
-                       <p>{message.content}</p>
-                       {message.role === "character" && <button className="chatInsertBtn" onClick={() => insertIntoActiveChapter(`“${message.content}”`)}>Insert into story</button>}
-                     </div>
-                   ))}
-                   {chatLoading && (
-                     <div className="chatMessage chatMessage-character chatTyping">
-                       <span></span><span></span><span></span>
-                     </div>
-                   )}
-                 </div>
-
-                 <form className="characterChatComposer" onSubmit={e => { e.preventDefault(); handleCharacterChat(); }}>
-                   <textarea
-                     className="modalInput"
-                     placeholder={chatCharacter ? `Ask ${chatCharacter} something...` : "Select a character first"}
-                     value={chatInput}
-                     onChange={e => setChatInput(e.target.value)}
-                     onKeyDown={e => {
-                       if (e.key === "Enter" && !e.shiftKey) {
-                         e.preventDefault();
-                         handleCharacterChat();
-                       }
-                     }}
-                     rows={2}
-                     disabled={!chatCharacter || chatLoading}
-                   />
-                   <button className="modalSubmitBtn" type="submit" disabled={!chatInput.trim() || !chatCharacter || chatLoading}>
-                     {chatLoading ? "Listening..." : "Send"}
-                   </button>
-                 </form>
-               </>
-             ) : (
-               <div className="characterChatNoCharacters">
-                 <FaUserFriends />
-                 <h3>Add a character first</h3>
-                 <p>Character Chat needs at least one Story Bible character to build a voice and personality.</p>
-                 <button onClick={() => { setShowCharacterChat(false); setShowContextPanel(true); }}>Open Story Bible</button>
-               </div>
-             )}
-           </div>
-         </div>
-       )}
-
-       {/* ─── NEW: Writer's Room Modal ─── */}
-      {showWritersRoom && (
-        <div className="modalOverlay" onClick={() => writersRoomStep === 0 && setShowWritersRoom(false)}>
-          <div className="modalContent" style={{ maxWidth: '650px' }} onClick={e => e.stopPropagation()}>
-            {writersRoomStep === 0 ? (
-              <>
-                <h2 className="modalTitle"><MdAutoAwesome /> Writer's Room</h2>
-                <p className="writersRoomDesc">
-                  Describe what happens next in your story — in your own words, any way you want.
-                  Don't worry about grammar, tone, or style. Three AI agents will transform it into polished prose.
-                </p>
-                <textarea
-                  className="modalInput writersRoomTextarea"
-                  placeholder="e.g., so then the hero finds the old letter under the floorboards and realizes the villain is actually his father and he gets really angry and throws it into the fire but then regrets it"
-                  value={writersRoomInput}
-                  onChange={e => setWritersRoomInput(e.target.value)}
-                  rows={5}
-                />
-                <button className="modalSubmitBtn" onClick={handleWritersRoom} disabled={!writersRoomInput.trim()}>
-                  Send to Writer's Room
-                </button>
-                <button className="modalDismissBtn" onClick={() => setShowWritersRoom(false)}>Cancel</button>
-              </>
-            ) : writersRoomStep < 4 ? (
-              <div className="writersRoomProgress">
-                <h2 className="modalTitle"><MdAutoAwesome /> Writer's Room Working...</h2>
-                <div className="agentSteps">
-                  <div className={`agentStep ${writersRoomStep >= 1 ? "active" : ""} ${writersRoomStep > 1 ? "done" : ""}`}>
-                    <div className="agentStepDot" />
-                    <div className="agentStepLabel">
-                      <strong>Agent 1: Interpreter</strong>
-                      <span>Parsing your idea into story beats...</span>
-                    </div>
-                  </div>
-                  <div className={`agentStep ${writersRoomStep >= 2 ? "active" : ""} ${writersRoomStep > 2 ? "done" : ""}`}>
-                    <div className="agentStepDot" />
-                    <div className="agentStepLabel">
-                      <strong>Agent 2: Drafter</strong>
-                      <span>Writing rich prose from the beats...</span>
-                    </div>
-                  </div>
-                  <div className={`agentStep ${writersRoomStep >= 3 ? "active" : ""}`}>
-                    <div className="agentStepDot" />
-                    <div className="agentStepLabel">
-                      <strong>Agent 3: Critic</strong>
-                      <span>Polishing and refining the draft...</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="writersRoomDone">
-                <h2 className="modalTitle"><MdAutoAwesome /> Writer's Room — Complete!</h2>
-
-                <div className="writersRoomSection">
-                  <h4 className="writersRoomSectionTitle">📋 Story Beats (Agent 1)</h4>
-                  <pre className="writersRoomBeats">{writersRoomResult.beats}</pre>
-                </div>
-
-                <div className="writersRoomSection">
-                  <h4 className="writersRoomSectionTitle">✨ Final Polished Text (Agent 3)</h4>
-                  <div className="writersRoomFinal">{writersRoomResult.final}</div>
-                </div>
-
-                <div className="aiResultActions" style={{ marginTop: '16px' }}>
-                  <button className="aiInsertBtn" onClick={insertWritersRoomResult}>Insert into Story</button>
-                  <button className="aiDismissBtn" onClick={() => { setShowWritersRoom(false); setWritersRoomStep(0); }}>Dismiss</button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      {showCharacterChat && (
+        <CharacterChatModal
+          chatLoading={chatLoading}
+          setShowCharacterChat={setShowCharacterChat}
+          storyContext={storyContext}
+          chatCharacter={chatCharacter}
+          setChatCharacter={setChatCharacter}
+          setChatHistory={setChatHistory}
+          chatMessagesRef={chatMessagesRef}
+          chatHistory={chatHistory}
+          insertIntoActiveChapter={insertIntoActiveChapter}
+          handleCharacterChat={handleCharacterChat}
+          chatInput={chatInput}
+          setChatInput={setChatInput}
+          setShowContextPanel={setShowContextPanel}
+        />
       )}
 
-      {/* Story Generator Modal (existing — unchanged) */}
+      {showWritersRoom && (
+        <WritersRoomModal
+          writersRoomStep={writersRoomStep}
+          setShowWritersRoom={setShowWritersRoom}
+          writersRoomInput={writersRoomInput}
+          setWritersRoomInput={setWritersRoomInput}
+          handleWritersRoom={handleWritersRoom}
+          writersRoomResult={writersRoomResult}
+          insertWritersRoomResult={insertWritersRoomResult}
+          setWritersRoomStep={setWritersRoomStep}
+        />
+      )}
+
       {showStoryModal && (
-        <div className="modalOverlay" onClick={() => !isGeneratingStory && setShowStoryModal(false)}>
-          <div className="modalContent" style={{ maxWidth: '500px' }} onClick={e => e.stopPropagation()}>
-            {isGeneratingStory ? (
-              <div className="generatingState">
-                <div className="spinner" style={{ margin: '0 auto 20px', width: '40px', height: '40px', border: '4px solid var(--border-light)', borderTop: '4px solid var(--accent-pink)', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                <h2 style={{ textAlign: 'center' }}>Writing your masterpiece...</h2>
-                <p style={{ textAlign: 'center', color: 'var(--text-muted)' }}>This may take 2-3 minutes for long stories. Do not close this window.</p>
-              </div>
-            ) : (
-              <>
-                <h2 className="modalTitle"><MdAutoFixHigh /> Generate Story Wizard</h2>
-                <form className="modalForm" onSubmit={handleGenerateStory}>
-                  <div className="formGroup">
-                    <label>Story Prompt</label>
-                    <textarea
-                      placeholder="e.g. A cyberpunk detective investigates a rogue AI in Neo Tokyo..."
-                      rows={4}
-                      value={storyForm.prompt}
-                      onChange={(e) => setStoryForm({ ...storyForm, prompt: e.target.value })}
-                      className="modalInput"
-                      required
-                    />
-                  </div>
-                  <div style={{ display: 'flex', gap: '15px' }}>
-                    <div className="formGroup" style={{ flex: 1 }}>
-                      <label>Chapters</label>
-                      <input
-                        type="number" min={1} max={10}
-                        value={storyForm.chaptersCount}
-                        onChange={(e) => setStoryForm({ ...storyForm, chaptersCount: Number(e.target.value) })}
-                        className="modalInput"
-                      />
-                    </div>
-                    <div className="formGroup" style={{ flex: 1 }}>
-                      <label>Words per Chapter</label>
-                      <input
-                        type="number" step={100} min={100} max={2000}
-                        value={storyForm.wordLimit}
-                        onChange={(e) => setStoryForm({ ...storyForm, wordLimit: Number(e.target.value) })}
-                        className="modalInput"
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '15px' }}>
-                    <div className="formGroup" style={{ flex: 1 }}>
-                      <label>Language</label>
-                      <select
-                        value={storyForm.language}
-                        onChange={(e) => setStoryForm({ ...storyForm, language: e.target.value })}
-                        className="modalInput"
-                      >
-                        <option value="English">English</option>
-                        <option value="Spanish">Spanish</option>
-                        <option value="French">French</option>
-                        <option value="Japanese">Japanese</option>
-                        <option value="German">German</option>
-                      </select>
-                    </div>
-                    <div className="formGroup" style={{ flex: 1 }}>
-                      <label>Tone</label>
-                      <select
-                        value={storyForm.tone}
-                        onChange={(e) => setStoryForm({ ...storyForm, tone: e.target.value })}
-                        className="modalInput"
-                      >
-                        <option value="Creative">Creative</option>
-                        <option value="Dark & Gritty">Dark & Gritty</option>
-                        <option value="Lighthearted">Lighthearted</option>
-                        <option value="Epic Fantasy">Epic Fantasy</option>
-                        <option value="Romantic">Romantic</option>
-                        <option value="Sci-Fi Technical">Sci-Fi Technical</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="formGroup" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
-                    <input
-                      type="checkbox"
-                      id="mediaCheck"
-                      checked={storyForm.includeMedia}
-                      onChange={(e) => setStoryForm({ ...storyForm, includeMedia: e.target.checked })}
-                    />
-                    <label htmlFor="mediaCheck" style={{ margin: 0 }}>Include generated media placeholders</label>
-                  </div>
-                  <button type="submit" className="modalSubmitBtn" style={{ marginTop: '15px' }}>Generate Story</button>
-                  <button type="button" className="modalDismissBtn" onClick={() => setShowStoryModal(false)}>Cancel</button>
-                </form>
-              </>
-            )}
-          </div>
-        </div>
+        <StoryGeneratorModal
+          isGeneratingStory={isGeneratingStory}
+          setShowStoryModal={setShowStoryModal}
+          handleGenerateStory={handleGenerateStory}
+          storyForm={storyForm}
+          setStoryForm={setStoryForm}
+        />
       )}
     </>
   );
