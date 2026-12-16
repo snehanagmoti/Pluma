@@ -10,6 +10,14 @@ const Chapter = require("../models/Chapter");
 const activity = require("../services/activityBuffer");
 const { buildChapterDocs, getOutline, deleteChaptersForBooks } = require("../services/chapterService");
 
+// Cache writes are best effort: a full or unreachable Redis must never fail
+// the request that is already answered from MongoDB.
+const cacheSet = (key, value) => {
+  if (redisClient.status !== "ready") return;
+  redisClient.set(key, JSON.stringify(value), "EX", 120)
+    .catch(err => logger.warn({ err: err.message, key }, "Cache write failed"));
+};
+
 const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
 // Listing pages render cards; never ship chapter text, Story Bible, planning or
 // canvas data, or comment threads for a page of 24-48 books.
@@ -186,9 +194,7 @@ const getAllBooks = async (req, res) => {
     res.setHeader("X-Page", page);
     res.setHeader("X-Has-More", rows.length > limit ? "true" : "false");
 
-    if (redisClient.status === "ready") {
-      await redisClient.set(cacheKey, JSON.stringify(books), "EX", 120);
-    }
+    cacheSet(cacheKey, books);
 
     res.status(200).json(books);
   } catch (err) {
@@ -233,9 +239,7 @@ const getBook = async (req, res) => {
     // Emit Kafka Event
     emitEvent("book.viewed", { bookId: book._id, userId: req.user ? req.user.id : null });
 
-    if (redisClient.status === "ready") {
-      await redisClient.set(cacheKey, JSON.stringify(book), "EX", 120);
-    }
+    cacheSet(cacheKey, book);
 
     res.status(200).json(book);
   } catch (err) {
