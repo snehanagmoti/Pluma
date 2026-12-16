@@ -127,17 +127,21 @@ export default function Write() {
   const { markSaved } = chapterSync;
 
   // Build the RAG payload to send with AI requests
-  const buildRAGPayload = () => ({
-    storyContext,
-    chapters: chapters.map(ch => ({
-      title: ch.title,
-      content: ch.content,
-      summary: ch.summary || "",
-    })),
-    currentChapterIdx: activeChapterIdx,
-    genre: genres[0] || "fiction",
-    tone,
-  });
+  // The server loads the rest of the manuscript itself (see the API's
+  // storyContext middleware); only the live, possibly unsaved current chapter
+  // and Story Bible travel with the request, so long books stay well under
+  // the AI payload limit.
+  const buildRAGPayload = () => {
+    const current = chapters[activeChapterIdx] || {};
+    return {
+      bookId,
+      storyContext,
+      currentChapter: { title: current.title || "", content: current.content || "", summary: current.summary || "" },
+      currentChapterIdx: activeChapterIdx,
+      genre: genres[0] || "fiction",
+      tone,
+    };
+  };
 
   const loreEntries = useMemo(() => [
     ...(storyContext.characters || []).map(entry => ({ label: entry.name, type: "Character", description: entry.description || (entry.traits || []).join(", ") })),
