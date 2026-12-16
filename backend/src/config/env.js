@@ -31,6 +31,8 @@ const schema = z
     TRUST_PROXY: trustProxy,
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).optional(),
     REDIS_URL: z.string().optional(),
+    JOBS_REDIS_URL: z.string().optional(),
+    METRICS_TOKEN: z.string().optional(),
     KAFKA_BROKERS: z.string().optional(),
   })
   .superRefine((env, ctx) => {

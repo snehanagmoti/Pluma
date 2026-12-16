@@ -14,6 +14,8 @@
 // Latency budget: pass --p99 <ms> (and optionally --p50 <ms>) to make the run
 // fail when the measured percentile is over budget, e.g. before a release:
 //   npm run loadtest -- --duration 30 --p50 150 --p99 800
+//   npm run loadtest -- --only book,chapter   (scenarios: recommendations, book,
+//     chapter, catalog, library, trending)
 require("dotenv").config({ quiet: true });
 const autocannon = require("autocannon");
 const jwt = require("jsonwebtoken");
@@ -31,14 +33,15 @@ const DURATION = Number(args.duration) || 30;
 const sample = { books: [], chapters: [] };
 const pickFrom = list => list[Math.floor(Math.random() * list.length)];
 const SCENARIOS = [
-  { weight: 4, path: () => "/api/recommendations?limit=24" },
-  { weight: 3, path: () => `/api/books/${pickFrom(sample.books)}` },
-  { weight: 2, path: () => { const [book, chapter] = pickFrom(sample.chapters); return `/api/books/${book}/chapters/${chapter}`; } },
-  { weight: 3, path: () => `/api/books/all?page=${1 + Math.floor(Math.random() * 20)}&limit=24` },
-  { weight: 2, path: () => "/api/library" },
-  { weight: 1, path: () => "/api/recommendations?mode=trending&limit=24" },
+  { name: "recommendations", weight: 4, path: () => "/api/recommendations?limit=24" },
+  { name: "book", weight: 3, path: () => `/api/books/${pickFrom(sample.books)}` },
+  { name: "chapter", weight: 2, path: () => { const [book, chapter] = pickFrom(sample.chapters); return `/api/books/${book}/chapters/${chapter}`; } },
+  { name: "catalog", weight: 3, path: () => `/api/books/all?page=${1 + Math.floor(Math.random() * 20)}&limit=24` },
+  { name: "library", weight: 2, path: () => "/api/library" },
+  { name: "trending", weight: 1, path: () => "/api/recommendations?mode=trending&limit=24" },
 ];
-const ONLY = args.only ? SCENARIOS.filter(s => s.path().includes(args.only)) : null;
+const ONLY = args.only ? SCENARIOS.filter(s => args.only.split(",").includes(s.name)) : null;
+if (ONLY && !ONLY.length) throw new Error(`--only takes: ${SCENARIOS.map(s => s.name).join(", ")}`);
 const pickScenario = () => {
   if (ONLY?.length) return ONLY[Math.floor(Math.random() * ONLY.length)];
   const total = SCENARIOS.reduce((sum, s) => sum + s.weight, 0);

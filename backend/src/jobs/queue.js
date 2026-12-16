@@ -26,10 +26,13 @@ let worker = null;
 const connections = [];
 const inlineRuns = new Set();
 
-const durable = () => Boolean(process.env.REDIS_URL) && process.env.JOBS_DURABLE !== "false";
+// Jobs may use their own Redis (JOBS_REDIS_URL): BullMQ needs a Redis that
+// never evicts keys, while a cache-only Redis usually evicts (allkeys-lru).
+const jobsRedisUrl = () => process.env.JOBS_REDIS_URL || process.env.REDIS_URL;
+const durable = () => Boolean(jobsRedisUrl()) && process.env.JOBS_DURABLE !== "false";
 
 const connect = options => {
-  const connection = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: null, ...options });
+  const connection = new Redis(jobsRedisUrl(), { maxRetriesPerRequest: null, ...options });
   connection.on("error", err => logger.warn({ err: err.message }, "Job queue Redis error"));
   connections.push(connection);
   return connection;

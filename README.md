@@ -16,18 +16,21 @@ Pluma is a MERN reading, writing, and reader-community platform. It combines mul
 ## Architecture
 
 ```text
-React client
+React client  <-- HTTP + Socket.IO (live messages, typing, notifications)
     |
-Express API --- MongoDB (required system of record)
+Express API --- MongoDB (required system of record; chapters in their own collection)
     |  |
     |  +--- Open Library (cached, low-volume metadata discovery)
     |
     +--- Gemini / OpenAI / Anthropic (optional BYOK AI)
-    +--- Redis (optional distributed cache/rate limits)
+    +--- Redis (optional: cache, rate limits, realtime fan-out, BullMQ job queue)
+    +--- Background jobs (in-process, or `npm run worker` as its own service)
     +--- Kafka + Python/Milvus service (optional high-scale semantic pipeline)
 ```
 
-The core application requires only MongoDB. Redis, Kafka, Milvus, and the Python service are optional; the API has local cache/rate-limit fallbacks and the main recommendation endpoint runs directly in Node. This keeps local and small deployments free while leaving a scale-out path.
+The core application requires only MongoDB. Redis, Kafka, Milvus, and the Python service are optional; the API has local cache/rate-limit fallbacks, runs background jobs in-process without Redis, and the main recommendation endpoint runs directly in Node.
+
+Chapters are stored one document per chapter and saved one at a time with a version number, so two devices editing the same book get a clear conflict prompt instead of silently overwriting each other. Book view counts are batched in memory and written every few seconds. AI writing requests send only the current chapter; the API loads the rest of the manuscript from the database. This keeps local and small deployments free while leaving a scale-out path.
 
 ## Local setup
 
@@ -96,7 +99,7 @@ The Python service's base dependencies are in `ml_service/requirements.txt`; Kaf
 - Run MongoDB with authentication, automated backups, and replica-set/high-availability settings appropriate for traffic.
 - Use Redis when running multiple API instances so rate limits and cache state are shared.
 - Ingest Open Library dumps into a local index before operating the catalog at high traffic.
-- Add centralized logs, metrics, error reporting, uptime checks, and restore drills before a public launch.
+- Scrape `/metrics` (Prometheus, protected by `METRICS_TOKEN`) and add error reporting, uptime checks, and restore drills before a public launch.
 - Put uploads behind object storage/CDN when user-uploaded media is introduced.
 
 ## Deployment

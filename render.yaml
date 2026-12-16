@@ -1,7 +1,12 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
-# One web service (API + web client on one origin) and a managed Key Value
-# (Redis-compatible) instance for shared rate limits and caches. MongoDB is
+# One web service (API + web client + realtime + background jobs on one
+# origin) and a managed Key Value (Redis-compatible) instance shared by rate
+# limits, caches, the Socket.IO adapter and the BullMQ job queue. MongoDB is
 # MongoDB Atlas: paste its connection string into MONGO_URI in the dashboard.
+#
+# Scaling out: raise numInstances on the web service (Socket.IO events reach
+# every instance through Redis), and move jobs to a background worker by
+# setting JOB_WORKER_INLINE=false and adding the commented-out worker below.
 services:
   - type: web
     name: pluma
@@ -39,10 +44,27 @@ services:
         sync: false            # e.g. "Pluma/1.0 (contact: you@example.com)"
       - key: GEMINI_API_KEY
         sync: false            # optional server-level AI fallback
+      - key: METRICS_TOKEN
+        generateValue: true    # Prometheus scrapes /metrics with this bearer token
+      - key: JOB_WORKER_INLINE
+        value: "true"          # the web service also processes background jobs
+
+  # - type: worker             # background jobs on their own instance (paid plans)
+  #   name: pluma-worker
+  #   runtime: docker
+  #   dockerfilePath: ./Dockerfile
+  #   dockerContext: .
+  #   region: singapore
+  #   plan: starter
+  #   dockerCommand: node src/worker.js
+  #   envVars:
+  #     - fromGroup: ...       # same MONGO_URI, REDIS_URL, JWT_SECRET, AI_KEYS_ENCRYPTION_SECRET
 
   - type: keyvalue
     name: pluma-cache
     region: singapore
     plan: free
-    maxmemoryPolicy: allkeys-lru
+    # noeviction, not allkeys-lru: queued jobs live here and must never be
+    # evicted. Cache entries all carry TTLs, and cache writes fail softly.
+    maxmemoryPolicy: noeviction
     ipAllowList: []            # only reachable from Render services
