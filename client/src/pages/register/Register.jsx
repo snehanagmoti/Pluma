@@ -92,11 +92,11 @@ export default function Register() {
               {isFetching ? "Creating Account..." : "Sign Up"}
             </button>
 
-            <div className="loginDivider">
+            {HAS_GOOGLE_AUTH && <div className="loginDivider">
               <span className="loginDividerLine"></span>
               <span className="loginDividerText">or</span>
               <span className="loginDividerLine"></span>
-            </div>
+            </div>}
 
             {HAS_GOOGLE_AUTH && <div className="googleLoginWrapper">
               <GoogleLogin
