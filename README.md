@@ -8,7 +8,7 @@ Pluma is a MERN reading, writing, and reader-community platform. It combines mul
 - LangChain-powered BYOK AI for OpenAI, Anthropic, and Gemini. Stored keys are encrypted with AES-256-GCM and are never returned in API responses.
 - Story Bible entities for characters, locations, factions, items, snippets, and world rules; continuity audit, character chat, beta readers, relationship web, show-don't-tell review, focus mode, timeline branching, and scene weaving.
 - Public-domain and bibliographic discovery through Open Library, with a curated Project Gutenberg fallback. External books are saved as snapshots in the user's library; copyrighted text is not copied into Pluma.
-- A two-stage-style, zero-cost hybrid recommender combining implicit user preferences, collaborative co-library signals, quality/popularity, novelty, negative feedback, and diversity reranking.
+- A two-stage, zero-cost recommender: decayed implicit feedback from every reader action, candidates from popular, rising, item-item ("readers who shelved this also shelved"), followed-author and classic sources, interpretable ranking with diversity reranking and "Because you liked ..." explanations, A/B variants with impression logging, and a genre picker for new readers.
 - Full-screen, chapter-oriented reader with durable progress, typography controls, keyboard navigation, and safe rich-text rendering.
 - Social feed, likes, comments, follows, notifications, direct messages, book/topic groups, and discussion channels.
 - Light, dark, and system themes.
@@ -138,6 +138,28 @@ npm run seed:scale -- --reset                                   # remove only se
 ```
 
 Single API process on a laptop with that dataset (20k users, 100k books, ~1.4M activity rows), 50 concurrent connections of mixed traffic: about 140 requests/second, p99 under 0.8 s, zero errors. Book listings alone sustain about 670 requests/second. Scale further by running more API instances behind a load balancer with Redis enabled, so rate limits and recommendation caches are shared.
+
+## Recommender: training and evaluation
+
+The item-item model is retrained by a background job every `REC_TRAIN_EVERY_HOURS` (default 6), or on demand:
+
+```powershell
+Set-Location backend
+npm run rec:train                          # rebuild the item-item model now (~13 s for 500k shelf rows)
+npm run rec:eval -- --users 400 --k 24     # offline: hold out each reader's newest book, measure HitRate@24
+npm run rec:report -- --days 7             # online: click-through per A/B variant from logged impressions
+```
+
+Offline evaluation on the seeded dataset (400 readers, newest shelved book held out, k = 24):
+
+| Variant | HitRate@24 | MRR@24 |
+|---|---|---|
+| Trending only | 11.8% | 0.043 |
+| Personalised, no item-item model | 13.3% | 0.027 |
+| Personalised with item-item model (control) | 31.8% | 0.124 |
+| Personalised with item-item model (treatment) | 31.8% | 0.127 |
+
+Under load (50 connections, one API process, unique readers), personalised recommendations serve about 87 requests/second with p99 under 0.9 s.
 
 ## Database migrations
 

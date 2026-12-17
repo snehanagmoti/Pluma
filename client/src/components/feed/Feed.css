@@ -161,3 +161,25 @@
     grid-template-columns: repeat(auto-fill, minmax(100%, 1fr));
   }
 }
+/* Cold-start genre picker */
+.genrePicker {
+  margin: 0 0 28px;
+  padding: 22px 24px;
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  background: var(--bg-card, transparent);
+}
+.genrePicker h2 { margin: 0 0 6px; font-size: 1.15rem; }
+.genrePicker p { margin: 0 0 14px; color: var(--text-muted); }
+.genrePickerChips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.genrePickerError { color: var(--accent-red); }
+.genrePickerSave {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-pink);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.genrePickerSave:disabled { opacity: 0.5; cursor: not-allowed; }

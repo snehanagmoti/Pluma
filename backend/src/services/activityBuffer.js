@@ -64,6 +64,18 @@ const recordInteraction = doc => {
   if (interactions.length >= 1000) flush();
 };
 
+// Many interactions at once (e.g. a page of recommendation impressions).
+// Without the flush loop this writes immediately and returns the promise.
+const recordInteractions = docs => {
+  if (!docs.length) return undefined;
+  if (!batching()) {
+    const Interaction = require("../models/Interaction");
+    return Interaction.insertMany(docs, { ordered: false }).catch(() => undefined);
+  }
+  for (const doc of docs) recordInteraction(doc);
+  return undefined;
+};
+
 const start = () => {
   if (timer || FLUSH_MS <= 0) return;
   timer = setInterval(() => { flush(); }, FLUSH_MS);
@@ -78,4 +90,4 @@ const stop = async () => {
 
 const pending = () => ({ views: views.size, interactions: interactions.length });
 
-module.exports = { recordView, recordInteraction, flush, start, stop, pending };
+module.exports = { recordView, recordInteraction, recordInteractions, flush, start, stop, pending };

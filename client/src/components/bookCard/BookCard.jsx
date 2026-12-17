@@ -4,11 +4,11 @@ import { useNavigate } from "react-router-dom";
 import { FaStar, FaHeart, FaEye } from "react-icons/fa";
 import API from "../../config/axios";
 
-export default function BookCard({ book, onSave, saved = false }) {
+export default function BookCard({ book, onSave, saved = false, context = "book-card" }) {
   const navigate = useNavigate();
   const openBook = () => {
     const canonicalId = book.canonicalId || (book.isExternal ? book._id : `pluma:${book._id}`);
-    API.post("/recommendations/feedback", { canonicalId, event: "open", context: "book-card" }).catch(() => undefined);
+    API.post("/recommendations/feedback", { canonicalId, event: "open", context }).catch(() => undefined);
     if (book.isExternal || book.source === "openlibrary") {
       const nextWindow = window.open(book.readUrl || book.openLibraryUrl, "_blank", "noopener,noreferrer");
       if (nextWindow) nextWindow.opener = null;

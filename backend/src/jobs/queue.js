@@ -99,6 +99,36 @@ const startWorker = ({ concurrency = Number(process.env.JOBS_CONCURRENCY) || 5 }
   return worker;
 };
 
+// Recurring jobs. With Redis, BullMQ's job scheduler guarantees one run per
+// interval across every worker instance. Without it, the single API process
+// runs them on a timer (and once soon after start if the model is empty).
+const RECURRING = [
+  { name: "recs.trainNeighbors", everyMs: (Number(process.env.REC_TRAIN_EVERY_HOURS) || 6) * 3600000 },
+];
+const timers = [];
+const scheduleRecurring = async () => {
+  if (process.env.JOBS_RECURRING === "false") return;
+  if (durable()) {
+    try {
+      for (const job of RECURRING) await getQueue().upsertJobScheduler(job.name, { every: job.everyMs }, { name: job.name, data: {} });
+      return;
+    } catch (err) {
+      logger.warn({ err: err.message }, "Could not register recurring jobs; using in-process timers");
+    }
+  }
+  for (const job of RECURRING) {
+    const timer = setInterval(() => runInline(job.name, {}, 1), job.everyMs);
+    timer.unref();
+    timers.push(timer);
+  }
+  const ItemNeighbors = require("../models/ItemNeighbors");
+  if (!(await ItemNeighbors.estimatedDocumentCount().catch(() => 1))) {
+    const first = setTimeout(() => runInline("recs.trainNeighbors", {}, 1), 30_000);
+    first.unref();
+    timers.push(first);
+  }
+};
+
 // Job counts by state for metrics (durable mode only).
 const counts = async () => {
   if (!durable() || !queue) return { inline_running: inlineRuns.size };
@@ -109,6 +139,7 @@ const counts = async () => {
 const drainInline = () => Promise.allSettled([...inlineRuns]);
 
 const close = async () => {
+  timers.splice(0).forEach(timer => clearTimeout(timer));
   await drainInline();
   if (worker) await worker.close().catch(() => undefined);
   if (queue) await queue.close().catch(() => undefined);
@@ -117,4 +148,4 @@ const close = async () => {
   queue = null;
 };
 
-module.exports = { enqueue, startWorker, drainInline, close, counts, QUEUE_NAME };
+module.exports = { enqueue, startWorker, scheduleRecurring, drainInline, close, counts, QUEUE_NAME };
