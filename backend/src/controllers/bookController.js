@@ -21,7 +21,12 @@ const cacheSet = (key, value) => {
 const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
 // Listing pages render cards; never ship chapter text, Story Bible, planning or
 // canvas data, or comment threads for a page of 24-48 books.
-const LIST_EXCLUDED_FIELDS = "-chapters -storyContext -planningBoard -storyCanvas -relationshipMatrix -comments";
+// What a book card needs (catalog listings).
+const LIST_PROJECTION = {
+  title: 1, authorName: 1, userId: 1, desc: { $substrCP: [{ $ifNull: ["$desc", ""] }, 0, 400] }, cover: 1, genres: 1,
+  rating: 1, ratingCount: 1, views: 1, addedByCount: 1, chapterCount: 1, status: 1, privacy: 1, createdAt: 1, updatedAt: 1,
+  likesCount: { $size: { $ifNull: ["$likes", []] } },
+};
 // Every public book has status "published" (legacy rows are backfilled by
 // scripts/migrations/001-backfill-book-status.js). Keeping this a pure
 // equality filter lets MongoDB answer listings straight from an index.
@@ -189,7 +194,16 @@ const getAllBooks = async (req, res) => {
     // Fetch one extra row to know whether another page exists. A full
     // countDocuments on every request costs O(catalog size) and was the main
     // bottleneck under load (10 req/s at 100k books).
-    const rows = await Book.find(filter).select(LIST_EXCLUDED_FIELDS).sort(sort).skip((page - 1) * limit).limit(limit + 1).lean();
+    // Listings carry a like count, not the likes array: a popular book's
+    // array holds thousands of user ids, and decoding those for every card
+    // was the slowest part of this route under load.
+    const rows = await Book.aggregate([
+      { $match: filter },
+      { $sort: sort },
+      { $skip: (page - 1) * limit },
+      { $limit: limit + 1 },
+      { $project: LIST_PROJECTION },
+    ]);
     const books = rows.slice(0, limit);
     res.setHeader("X-Page", page);
     res.setHeader("X-Has-More", rows.length > limit ? "true" : "false");

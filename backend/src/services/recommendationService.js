@@ -47,7 +47,7 @@ const recommendFor = async ({ userId, user, libraryItems, interactions }, { limi
 
   const titles = new Map(libraryItems.map(item => [item.canonicalId, (item.book || item.snapshot || {}).title]).filter(([, title]) => title));
   const profile = buildProfile(libraryItems, affinities, user);
-  const ranked = rankCandidates({ candidates, excluded, profile, neighbors, followedAuthors, titles, weights: weightsFor(variant), mode });
+  const ranked = rankCandidates({ candidates, excluded, profile, neighbors, followedAuthors, titles, weights: weightsFor(variant), mode, keep: Math.max(80, limit * 4) });
   return {
     books: diversify(ranked, limit),
     strategy: profile.genres.size || neighbors.size ? "two-stage-personalized" : "quality-trending-exploration",
@@ -55,11 +55,30 @@ const recommendFor = async ({ userId, user, libraryItems, interactions }, { limi
   };
 };
 
-const getRecommendations = async (userId, { limit = 24, mode = "personalized", useCache = true } = {}) => {
+// Brownout fallback: a single trending list shared by every reader, built
+// from the shared candidate pools without any per-reader queries.
+const FALLBACK_TTL_MS = 60_000;
+let fallback = { builtAt: 0, books: [], pending: null };
+const sharedFallback = () => {
+  if (fallback.books.length && Date.now() - fallback.builtAt < FALLBACK_TTL_MS) return Promise.resolve(fallback.books);
+  if (!fallback.pending) {
+    fallback.pending = recommendFor({ userId: null, user: null, libraryItems: [], interactions: [] }, { limit: 48, mode: "trending", variant: "trending" })
+      .then(result => { fallback = { builtAt: Date.now(), books: result.books, pending: null }; return result.books; })
+      .catch(err => { fallback.pending = null; throw err; });
+  }
+  return fallback.books.length ? Promise.resolve(fallback.books) : fallback.pending;
+};
+
+const getRecommendations = async (userId, { limit = 24, mode = "personalized", useCache = true, degraded = false } = {}) => {
   const safeLimit = Math.min(48, Math.max(1, Number(limit) || 24));
   const variant = mode === "trending" ? "trending" : variantFor(String(userId));
   const cacheField = `${mode}:${variant}:${safeLimit}`;
   let result = useCache ? await recommendationCache.get(userId, cacheField) : null;
+  if (!result && degraded) {
+    // Not cached: one shared list for everyone, rebuilt at most once a minute.
+    const books = await sharedFallback();
+    return { books: books.slice(0, safeLimit), strategy: "degraded-trending", degraded: true, requestId: crypto.randomUUID(), experiment: EXPERIMENT.name, variant: "trending" };
+  }
   if (!result) {
     result = await recommendFor(await loadReaderState(userId), { limit: safeLimit, mode, variant });
     if (useCache) await recommendationCache.set(userId, cacheField, result);

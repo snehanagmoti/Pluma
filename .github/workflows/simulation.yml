@@ -1,0 +1,62 @@
+name: Reader simulation
+
+# Runs the k6 reader simulation (loadtest/reader-simulation.js) against the
+# live site and keeps the results as a build artifact. Sized for free tiers
+# by default; seed the cloud database first with the "seed" option.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Load profile
+        type: choice
+        options: [cloud, smoke]
+        default: cloud
+      peak_readers:
+        description: Peak simulated readers
+        default: "60"
+      seed:
+        description: Seed simulated readers and books first (2,000 readers, 5,000 books)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulation
+  cancel-in-progress: false
+
+jobs:
+  simulate:
+    if: ${{ vars.PUBLIC_URL != '' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Seed simulated readers
+        if: ${{ inputs.seed }}
+        working-directory: backend
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          ALLOW_REMOTE_SEED: yes-i-understand
+        run: |
+          npm ci
+          npm run seed:scale -- --users 2000 --books 5000 --saves 10
+
+      - uses: grafana/setup-k6-action@v1
+
+      - name: Run simulation
+        run: |
+          mkdir -p loadtest/results
+          k6 run -e BASE_URL="${{ vars.PUBLIC_URL }}" -e PROFILE="${{ inputs.profile }}" \
+            -e PEAK_VUS="${{ inputs.peak_readers }}" -e SEED_USERS=2000 \
+            loadtest/reader-simulation.js | tee loadtest/results/summary.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulation-${{ inputs.profile }}-${{ github.run_number }}
+          path: loadtest/results/

@@ -1,0 +1,41 @@
+name: Scheduled jobs
+
+# The free web instance can sleep or restart, so recurring background work
+# is triggered from here instead of in-process timers:
+#   every 10 minutes  release scheduled chapters and notify readers
+#   every 6 hours     retrain the item-item recommender
+# GitHub may delay scheduled runs by a few minutes under load.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run
+        type: choice
+        options: [chapters.releaseDue, recs.trainNeighbors]
+
+permissions: {}
+
+jobs:
+  trigger:
+    if: ${{ vars.PUBLIC_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger
+        env:
+          URL: ${{ vars.PUBLIC_URL }}
+          TOKEN: ${{ secrets.JOBS_TRIGGER_TOKEN }}
+          JOB: ${{ inputs.job || (github.event.schedule == '17 */6 * * *' && 'recs.trainNeighbors' || 'chapters.releaseDue') }}
+        run: |
+          # The first request may wake a sleeping instance; retry until it answers.
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $TOKEN" "$URL/internal/jobs/$JOB")
+            echo "$JOB: HTTP $code"
+            [ "$code" = "202" ] && exit 0
+            sleep 10
+          done
+          exit 1
