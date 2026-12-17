@@ -22,7 +22,7 @@ const DROP_WITH_CONTENT = new Set(["script", "style", "iframe", "object", "noscr
 const WIN_ANSI_EXTRA = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ");
 const printable = text => String(text)
   .replace(/[‐-‒]/g, "-")
-  .replace(/[  -​ ]/g, " ")
+  .replace(/[\u00a0\u2000-\u200b\u202f]/g, " ")
   .replace(/./gsu, ch => (ch === "\n" || (ch >= " " && ch <= "ÿ") || WIN_ANSI_EXTRA.has(ch) ? ch : ""));
 
 // Editor HTML -> blocks of styled text runs.

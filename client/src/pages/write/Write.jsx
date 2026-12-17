@@ -16,6 +16,7 @@ import StoryGeneratorModal from "./modals/StoryGeneratorModal";
 import ChapterHistoryModal from "./modals/ChapterHistoryModal";
 import useWritingGoal from "./useWritingGoal";
 import ReleaseScheduler from "./ReleaseScheduler";
+import RecapSetting from "./RecapSetting";
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -35,6 +36,7 @@ export default function Write() {
   const [chapters, setChapters] = useState([{ title: "Chapter 1", content: "", summary: "" }]);
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [privacy, setPrivacy] = useState("public");
+  const [aiRecaps, setAiRecaps] = useState(null);
   const [projectStatus, setProjectStatus] = useState("draft");
   const [publishing, setPublishing] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
@@ -241,6 +243,7 @@ export default function Write() {
         ]);
         const loaded = chapterResponse.data.chapters || [];
         applyDraft({ ...response.data, chapters: loaded });
+        setAiRecaps(Boolean(response.data.aiRecaps));
         markSaved(loaded);
       } catch (error) {
         const recovery = localStorage.getItem(`pluma_draft_${bookId}`);
@@ -1024,6 +1027,7 @@ export default function Write() {
                     }}
                   />
                 )}
+                {aiRecaps !== null && <RecapSetting bookId={bookId} initial={aiRecaps} />}
               </div>
               {chapters[activeChapterIdx]?.summary && (
                 <div className="chapterSummaryBar">

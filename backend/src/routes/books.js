@@ -34,6 +34,7 @@ const {
   restoreChapterRevision,
   reorderChapters,
   replaceChapters,
+  getChapterRecap,
 } = require("../controllers/chapterController");
 
 // Public
@@ -66,6 +67,7 @@ router.post("/:id/chapters", verifyToken, createChapter);
 router.put("/:id/chapters", verifyToken, replaceChapters);
 router.put("/:id/chapters/order", verifyToken, reorderChapters);
 router.get("/:id/chapters/:chapterId", verifyToken, getChapter);
+router.get("/:id/chapters/:chapterId/recap", verifyToken, createRateLimiter(60, 60, { name: "chapter-recap" }), getChapterRecap);
 router.patch("/:id/chapters/:chapterId", verifyToken, updateChapter);
 router.delete("/:id/chapters/:chapterId", verifyToken, deleteChapter);
 router.get("/:id/chapters/:chapterId/revisions", verifyToken, listChapterRevisions);

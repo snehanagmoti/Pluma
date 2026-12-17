@@ -40,7 +40,10 @@ const getFullChapters = bookId =>
 const deleteChaptersForBooks = async bookIds => {
   const ids = bookIds.map(id => new mongoose.Types.ObjectId(String(id)));
   const ChapterRevision = require("../models/ChapterRevision");
-  await ChapterRevision.deleteMany({ book: { $in: ids } });
+  await Promise.all([
+    ChapterRevision.deleteMany({ book: { $in: ids } }),
+    require("../models/ChapterRecap").deleteMany({ book: { $in: ids } }),
+  ]);
   return Chapter.deleteMany({ book: { $in: ids } });
 };
 

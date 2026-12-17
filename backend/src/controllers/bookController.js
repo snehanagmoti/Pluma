@@ -19,7 +19,7 @@ const cacheSet = (key, value) => {
     .catch(err => logger.warn({ err: err.message, key }, "Cache write failed"));
 };
 
-const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
+const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language", "aiRecaps"];
 // Listing pages render cards; never ship chapter text, Story Bible, planning or
 // canvas data, or comment threads for a page of 24-48 books.
 // What a book card needs (catalog listings).

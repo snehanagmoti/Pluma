@@ -72,6 +72,8 @@ const BookSchema = new mongoose.Schema(
       type: String,
       default: "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400",
     },
+    // Readers' "Previously on…" recaps use the author's AI key when on.
+    aiRecaps: { type: Boolean, default: false },
     privacy: {
       type: String,
       enum: ["public", "private"],

@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Book = require("../models/Book");
 const Chapter = require("../models/Chapter");
 const redisClient = require("../config/redis");
@@ -77,6 +78,27 @@ const getChapter = async (req, res) => {
   } catch (err) {
     logger.error({ err }, "Get chapter failed");
     res.status(500).json({ message: "Failed to fetch chapter" });
+  }
+};
+
+// GET /books/:id/chapters/:chapterId/recap
+// "Previously on…" for the chapter, built from the chapters before it.
+const getChapterRecap = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.chapterId)) return res.status(400).json({ message: "Invalid chapter" });
+    const book = await Book.findById(req.params.id).select("title userId privacy aiRecaps").lean();
+    if (!book) return res.status(404).json({ message: "Book not found" });
+    if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
+    const chapter = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).select("order releaseAt").lean();
+    const hidden = chapter?.releaseAt && chapter.releaseAt > new Date() && book.userId !== req.user.id && !(await isBetaReader(book._id, req.user.id));
+    if (!chapter || hidden) return res.status(404).json({ message: "Chapter not found" });
+    const { getRecap } = require("../services/recapService");
+    const recap = await getRecap(book, chapter);
+    res.set("Cache-Control", "private, max-age=300");
+    res.status(200).json({ recap: recap ? { text: recap.text, method: recap.method, updatedAt: recap.updatedAt } : null });
+  } catch (err) {
+    logger.error({ err }, "Chapter recap failed");
+    res.status(500).json({ message: "Couldn't load the recap" });
   }
 };
 
@@ -233,6 +255,7 @@ const restoreChapterRevision = withOwnedBook(async (req, res, book) => {
 });
 
 module.exports = {
+  getChapterRecap,
   listChapterRevisions,
   getChapterRevision,
   restoreChapterRevision,
