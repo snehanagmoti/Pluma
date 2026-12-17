@@ -1,0 +1,35 @@
+.clubPanel { display: flex; flex-direction: column; gap: 18px; }
+.clubCard { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 18px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; color: var(--text-primary); }
+.clubCard h2, .clubCard h3 { margin: 0; }
+.clubHint { color: var(--text-secondary); font-size: 14px; margin: 0; }
+.clubHero { flex-direction: row; justify-content: space-between; align-items: center; gap: 16px; }
+.clubHero small { color: var(--accent-pink); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.clubHero h2 { font-family: var(--font-reading); font-size: 26px; margin: 2px 0 6px; }
+.clubHero > button, .clubPlanner > button, .clubThread form button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 0; border-radius: 10px; background: var(--accent-pink); color: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.clubThread form button:disabled { opacity: .5; }
+.clubPace { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; height: 120px; align-items: stretch; overflow-x: auto; }
+.clubPace li { flex: 1 0 36px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; text-align: center; }
+.clubPace li span { display: block; min-height: 2px; border-radius: 6px 6px 0 0; background: linear-gradient(180deg, var(--accent-pink), var(--accent-red)); }
+.clubPace small { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.clubHead { display: flex; justify-content: space-between; align-items: center; }
+.clubLink { border: 0; background: none; color: var(--accent-pink); cursor: pointer; font-weight: 600; padding: 0; }
+.clubPlanner { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 12px; border: 1px dashed var(--border-light); border-radius: 12px; }
+.clubPlanner label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+.clubPlanner input { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-light); background: var(--bg-primary); color: var(--text-primary); width: 140px; }
+.clubSections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.clubSection { border: 1px solid var(--border-light); border-radius: 12px; overflow: hidden; }
+.clubSection-current { border-color: var(--accent-pink); }
+.clubSection-past { opacity: .85; }
+.clubSectionHead { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 0; background: none; color: var(--text-primary); text-align: left; cursor: pointer; }
+.clubSectionHead:disabled { cursor: default; }
+.clubSectionHead span:first-child { display: flex; flex-direction: column; gap: 2px; }
+.clubSectionHead small, .clubSectionMeta { color: var(--text-secondary); font-size: 13px; }
+.clubSectionMeta { display: inline-flex; align-items: center; gap: 6px; }
+.clubThread { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.clubThread form { display: flex; gap: 10px; align-items: flex-end; }
+.clubThread textarea { flex: 1; min-height: 60px; resize: vertical; border-radius: 10px; padding: 10px; border: 1px solid var(--border-light); background: var(--bg-primary); color: var(--text-primary); font: inherit; }
+.clubThread ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.clubThread li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 14px; }
+.clubThread li time { color: var(--text-muted); font-size: 12px; align-self: center; }
+.clubThread li p { grid-column: 1 / -1; margin: 0; white-space: pre-wrap; }
+@media (max-width: 700px) { .clubHero { flex-direction: column; align-items: flex-start; } }

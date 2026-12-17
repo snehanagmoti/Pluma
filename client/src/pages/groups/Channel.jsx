@@ -7,6 +7,7 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import SocialComposer from "../../components/social/SocialComposer";
 import SocialPostCard from "../../components/social/SocialPostCard";
 import API from "../../config/axios";
+import BookClubPanel from "./BookClubPanel";
 import "./Channel.css";
 
 export default function Channel() {
@@ -37,6 +38,8 @@ export default function Channel() {
   useEffect(() => { fetchChannel(); }, [fetchChannel]);
 
   const isMember = group?.members?.some(member => (member._id || member).toString() === currentUser?._id);
+  const isClub = group?.kind === "book-club" && Boolean(group?.book);
+  useEffect(() => { if (isClub && isMember) setTab(current => (current === "discussion" ? "club" : current)); }, [isClub, isMember]);
 
   const toggleMembership = async () => {
     await API.put(`/groups/${groupId}/join`);
@@ -65,10 +68,13 @@ export default function Channel() {
           </header>
 
           <nav className="channelTabs">
+            {isClub && isMember && <button className={tab === "club" ? "active" : ""} onClick={() => setTab("club")}><FaBookOpen /> Reading plan</button>}
             <button className={tab === "discussion" ? "active" : ""} onClick={() => setTab("discussion")}><MdForum /> Discussion</button>
             <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}><FaUsers /> Members</button>
             <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}><MdInfoOutline /> About</button>
           </nav>
+
+          {tab === "club" && isClub && isMember && <BookClubPanel groupId={groupId} />}
 
           {tab === "discussion" && (
             <div className="channelDiscussion">

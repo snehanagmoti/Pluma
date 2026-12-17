@@ -8,7 +8,7 @@ const crypto = require("crypto");
 const router = require("express").Router();
 const jobs = require("../jobs/queue");
 
-const TRIGGERABLE = new Set(["chapters.releaseDue", "recs.trainNeighbors"]);
+const TRIGGERABLE = new Set(["chapters.releaseDue", "recs.trainNeighbors", "clubs.announce"]);
 
 const sameSecret = (given, expected) => {
   const a = crypto.createHash("sha256").update(String(given)).digest();

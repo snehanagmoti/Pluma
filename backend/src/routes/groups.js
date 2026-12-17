@@ -98,4 +98,12 @@ router.put("/:id/join", verifyToken, async (req, res) => {
   }
 });
 
+// Book clubs
+const club = require("../controllers/clubController");
+const createRateLimiter = require("../middleware/rateLimiter");
+router.get("/:id/club", verifyToken, club.getClub);
+router.put("/:id/club/schedule", verifyToken, club.setSchedule);
+router.get("/:id/club/sections/:section/posts", verifyToken, club.listPosts);
+router.post("/:id/club/sections/:section/posts", verifyToken, createRateLimiter(20, 60, { name: "club-post" }), club.addPost);
+
 module.exports = router;
