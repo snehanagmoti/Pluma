@@ -74,3 +74,43 @@ describe("EPUB export", () => {
     expect(byName["OEBPS/content.opf"]).toContain('<itemref idref="c2"/>');
   });
 });
+
+describe("PDF export", () => {
+  const { toBlocks } = require("../src/services/export/pdf");
+
+  it("turns editor HTML into styled blocks and drops unsafe content", () => {
+    const blocks = toBlocks('<h2>Part <b>one</b></h2><p>He said <em>“wait”</em>&nbsp;—</p><script>x()</script><ol><li>a</li><li>b</li></ol><hr><p>漢字 only</p>');
+    expect(blocks.map(block => block.type)).toEqual(["h2", "p", "li", "li", "hr", "p"]);
+    expect(blocks[5].runs[0].text).toBe(" only"); // characters the print font lacks are dropped
+    expect(blocks[1].runs).toEqual([
+      { text: "He said ", bold: false, italic: false },
+      { text: "“wait”", bold: false, italic: true },
+      { text: " —", bold: false, italic: false },
+    ]);
+    expect(blocks[3]).toMatchObject({ index: 2, ordered: true });
+  });
+
+  it("streams a PDF with chapter bookmarks to the author only", async () => {
+    const author = await registerUser(app);
+    const reader = await registerUser(app);
+    const created = await request(app).post("/api/books").set(author.auth).send({
+      title: "Tides & Ravens",
+      privacy: "public",
+      status: "published",
+      chapters: [
+        { title: "Arrival", content: `<p>The <em>first</em> wave.</p>${"<p>More sea.</p>".repeat(200)}` },
+        { title: "Storm", content: "<p>Wind &amp; rain</p>" },
+      ],
+    }).expect(201);
+
+    await request(app).get(`/api/books/${created.body._id}/export.pdf`).set(reader.auth).expect(403);
+    const res = await request(app).get(`/api/books/${created.body._id}/export.pdf`).set(author.auth).buffer(true).parse(binary).expect(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["content-disposition"]).toContain("Tides-Ravens.pdf");
+    const text = res.body.toString("latin1");
+    expect(text.startsWith("%PDF-")).toBe(true);
+    expect(text.trimEnd().endsWith("%%EOF")).toBe(true);
+    expect(text).toContain("/Outlines"); // chapter bookmarks
+    expect((text.match(/\/Type \/Page\b/g) || []).length).toBeGreaterThan(3);
+  });
+});

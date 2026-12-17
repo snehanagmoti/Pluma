@@ -105,6 +105,7 @@ const startWorker = ({ concurrency = Number(process.env.JOBS_CONCURRENCY) || 5 }
 const RECURRING = [
   { name: "recs.trainNeighbors", everyMs: (Number(process.env.REC_TRAIN_EVERY_HOURS) || 6) * 3600000 },
   { name: "chapters.releaseDue", everyMs: 60_000 },
+  { name: "clubs.announce", everyMs: 5 * 60_000 },
 ];
 const timers = [];
 const scheduleRecurring = async () => {

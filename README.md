@@ -188,6 +188,11 @@ Under load (50 connections, one API process, unique readers), personalised recom
 - **Reading goals and streaks** (`GET /api/reading/stats/summary`, `PUT /api/reading/stats/goal`). Streak days use the reader's own time zone and cost at most one write per reader per day. Badges and the year-in-books recap are computed from finished books.
 - **Chapter history.** One revision per chapter every 10 minutes while writing, plus one before each restore; the newest 50 are kept.
 - **EPUB export** (`GET /api/books/:id/export.epub`, author only). Streamed one chapter at a time, so memory stays flat for very long books; editor HTML is cleaned into well-formed XHTML.
+- **PDF export** (`GET /api/books/:id/export.pdf`, author only). Print-ready A5 with page numbers and one bookmark per chapter, streamed like the EPUB.
+- **Beta readers** (`/api/books/:id/beta/...`, `/api/beta`). Authors invite up to 100 readers to a private draft; readers leave a reaction and a note per chapter, and the author sees per-chapter reactions and each reader's progress. Notifications to the author are capped at one per reader per hour.
+- **Book clubs** (`/api/groups/:id/club`). A host splits a book into dated sections; members see where everyone is, get a notification when each section opens (the `clubs.announce` job claims each section atomically), and can only read a section's discussion once they have read that far.
+- **"Previously on" recaps** (`GET /api/books/:id/chapters/:chapterId/recap`). Built once per chapter and shared by all readers, rebuilt only when an earlier chapter changes. Uses AI only when the author turns it on, and falls back to chapter summaries.
+- **Co-authors and live co-writing** (`/api/books/:id/coauthors`). The author can add up to 10 co-authors, who can edit chapters but not delete the book or change its visibility. Editors of the same chapter share edits live over Socket.IO with Yjs, so concurrent typing merges without conflicts and works across instances through the Redis adapter. The server keeps no document state; it checks access and relays size-capped updates. One editor per chapter holds a 20-second lease (Redis, or memory without it): that editor seeds the shared text and is the only one that autosaves, and the lease passes on if they leave.
 
 ## Database migrations
 

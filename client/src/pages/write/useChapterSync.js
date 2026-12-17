@@ -10,10 +10,16 @@ const snapshot = chapter => Object.fromEntries(FIELDS.map(field => [field, chapt
 // that version back; if another tab or device saved first the server answers
 // 409 with its copy, and the writer chooses which one to keep. Nothing is
 // overwritten silently, and a save only sends the fields that changed.
-export default function useChapterSync({ bookId, chapters, setChapters, enabled, delay = 1200 }) {
+// In live co-writing only one editor saves each chapter: `shouldSave` lets
+// the caller skip chapters someone else is saving, and `onSaved` reports the
+// new version so co-writers can be told.
+export default function useChapterSync({ bookId, chapters, setChapters, enabled, delay = 1200, shouldSave = () => true, onSaved }) {
   const savedRef = useRef(new Map()); // chapter id -> last confirmed { title, content, summary }
   const inFlightRef = useRef(new Map()); // chapter id -> pending save promise
   const chaptersRef = useRef(chapters);
+  const shouldSaveRef = useRef(shouldSave);
+  const onSavedRef = useRef(onSaved);
+  useEffect(() => { shouldSaveRef.current = shouldSave; onSavedRef.current = onSaved; });
   const conflictRef = useRef(null);
   const [status, setStatus] = useState("idle"); // idle | saving | saved | error
   const [conflict, setConflict] = useState(null); // { chapterId, title, server }
@@ -47,6 +53,7 @@ export default function useChapterSync({ bookId, chapters, setChapters, enabled,
       const res = await API.patch(`/books/${bookId}/chapters/${id}`, { ...diff, version: chapter.version });
       savedRef.current.set(id, { ...savedRef.current.get(id), ...diff });
       setChapters(current => current.map(c => (String(c._id) === id ? { ...c, version: res.data.version, wordCount: res.data.wordCount } : c)));
+      onSavedRef.current?.(id, res.data.version);
     } catch (error) {
       if (error.response?.status === 409) {
         setConflict({ chapterId: id, title: chapter.title, server: error.response.data.chapter });
@@ -61,7 +68,7 @@ export default function useChapterSync({ bookId, chapters, setChapters, enabled,
     for (const chapter of chaptersRef.current) {
       if (!chapter._id) continue;
       const id = String(chapter._id);
-      if (conflictRef.current?.chapterId === id || inFlightRef.current.has(id) || !changedFields(chapter)) continue;
+      if (conflictRef.current?.chapterId === id || inFlightRef.current.has(id) || !changedFields(chapter) || !shouldSaveRef.current(chapter)) continue;
       const promise = saveOne(chapter).finally(() => inFlightRef.current.delete(id));
       inFlightRef.current.set(id, promise);
       pending.push(promise);

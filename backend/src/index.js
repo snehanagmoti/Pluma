@@ -129,6 +129,7 @@ const createApp = (config = loadEnv()) => {
   app.use("/api/library", libraryRoute);
   app.use("/api/reading", readingRoute);
   app.use("/api/recommendations", recommendationRoute);
+  app.use("/api/beta", require("./routes/beta"));
 
   app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
   app.get("/metrics", metricsHandler(config));

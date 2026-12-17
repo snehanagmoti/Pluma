@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaBookOpen, FaPlus, FaPen, FaTrash, FaColumns, FaChartBar, FaDownload } from "react-icons/fa";
+import { FaBookOpen, FaPlus, FaPen, FaTrash, FaColumns, FaChartBar, FaDownload, FaUserFriends } from "react-icons/fa";
 import Topbar from "../../components/topbar/Topbar";
 import Sidebar from "../../components/sidebar/Sidebar";
 import API from "../../config/axios";
@@ -11,16 +11,16 @@ export default function Projects() {
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(null);
 
-  // Downloads the manuscript as an EPUB (opens in Apple Books, Kobo, Google
-  // Play Books, or Kindle via Send to Kindle).
-  const exportEpub = async project => {
-    setExporting(project._id);
+  // Downloads the manuscript as an EPUB (Apple Books, Kobo, Google Play
+  // Books, Kindle via Send to Kindle) or a print-ready A5 PDF.
+  const exportBook = async (project, format) => {
+    setExporting(`${project._id}:${format}`);
     try {
-      const res = await API.get(`/books/${project._id}/export.epub`, { responseType: "blob" });
+      const res = await API.get(`/books/${project._id}/export.${format}`, { responseType: "blob" });
       const url = URL.createObjectURL(res.data);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${(project.title || "book").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-") || "book"}.epub`;
+      link.download = `${(project.title || "book").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-") || "book"}.${format}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -94,7 +94,12 @@ export default function Projects() {
                   <button onClick={() => navigate(`/write/${project._id}`)}><FaPen /> Write</button>
                   <button onClick={() => navigate(`/planning/${project._id}`)}><FaColumns /> Plan</button>
                   <button onClick={() => navigate(`/analytics/${project._id}`)} aria-label={`Analytics for ${project.title || "Untitled story"}`}><FaChartBar /> Stats</button>
-                  <button onClick={() => exportEpub(project)} disabled={exporting === project._id} aria-label={`Download ${project.title || "Untitled story"} as EPUB`}><FaDownload /> {exporting === project._id ? "…" : "EPUB"}</button>
+                  <button onClick={() => navigate(`/beta/${project._id}`)} aria-label={`Beta readers for ${project.title || "Untitled story"}`}><FaUserFriends /> Beta</button>
+                  {["epub", "pdf"].map(format => (
+                    <button key={format} onClick={() => exportBook(project, format)} disabled={exporting === `${project._id}:${format}`} aria-label={`Download ${project.title || "Untitled story"} as ${format.toUpperCase()}`}>
+                      <FaDownload /> {exporting === `${project._id}:${format}` ? "…" : format.toUpperCase()}
+                    </button>
+                  ))}
                   <button className="projectDelete" onClick={() => deleteProject(project)} aria-label={`Delete ${project.title}`}><FaTrash /></button>
                 </div>
               </div>

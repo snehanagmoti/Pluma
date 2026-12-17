@@ -22,6 +22,8 @@ const StoryCanvas = lazy(() => import("./pages/canvas/StoryCanvas"));
 const PlanningBoard = lazy(() => import("./pages/planning/PlanningBoard"));
 const BookAnalytics = lazy(() => import("./pages/analytics/BookAnalytics"));
 const ReadingStats = lazy(() => import("./pages/readingStats/ReadingStats"));
+const BetaInvites = lazy(() => import("./pages/beta/BetaInvites"));
+const BetaFeedback = lazy(() => import("./pages/beta/BetaFeedback"));
 const Community = lazy(() => import("./pages/community/Community"));
 const Messages = lazy(() => import("./pages/messages/Messages"));
 const Notifications = lazy(() => import("./pages/notifications/Notifications"));
@@ -70,6 +72,8 @@ function App() {
           <Route path="/planning/:bookId" element={<PlanningBoard />} />
           <Route path="/analytics/:bookId" element={<BookAnalytics />} />
           <Route path="/reading-stats" element={<ReadingStats />} />
+          <Route path="/beta" element={<BetaInvites />} />
+          <Route path="/beta/:bookId" element={<BetaFeedback />} />
         </Route>
 
         <Route path="*" element={<NotFound />} />

@@ -5,6 +5,8 @@ import API from "../../config/axios";
 import SafeRichText from "../../components/safeRichText/SafeRichText";
 import useChapterText from "../../hooks/useChapterText";
 import "./Reader.css";
+import BetaFeedbackPanel from "../beta/BetaFeedbackPanel";
+import ChapterRecap from "./ChapterRecap";
 
 export default function Reader() {
   const { bookId } = useParams();
@@ -22,6 +24,7 @@ export default function Reader() {
   const [palette, setPalette] = useState(() => localStorage.getItem("pluma_reader_palette") || "paper");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lastReadAt, setLastReadAt] = useState(null);
   const pendingScrollRef = useRef(0);
   const chapterText = useChapterText(bookId, book?.chapters, chapterIndex);
 
@@ -34,6 +37,7 @@ export default function Reader() {
         const saved = progressResponse.data.progress || {};
         setChapterIndex(Math.min(Math.max(0, saved.chapterIndex || 0), Math.max(0, (bookResponse.data.chapters?.length || 1) - 1)));
         setProgress(saved.scrollPercent || 0);
+        setLastReadAt(saved.lastReadAt || null);
         pendingScrollRef.current = saved.scrollPercent || 0;
       })
       .catch(requestError => setError(requestError.response?.data?.message || "This book could not be opened."))
@@ -130,11 +134,13 @@ export default function Reader() {
       <article style={{ "--reader-size": `${fontSize}px`, "--reader-line": lineHeight, "--reader-measure": `${measure}px` }}>
         <p className="readerKicker">Chapter {chapterIndex + 1} of {book.chapters?.length || 1}</p>
         <h1>{chapter?.title || `Chapter ${chapterIndex + 1}`}</h1>
+        {chapterIndex > 0 && chapter?._id && <ChapterRecap bookId={bookId} chapterId={chapter._id} lastReadAt={lastReadAt} />}
         {chapterText.loading
           ? <p className="readerEmpty">Loading chapter…</p>
           : chapterText.error
             ? <p className="readerEmpty">{chapterText.error}</p>
             : chapter && chapterText.content ? <SafeRichText html={chapterText.content} className="readerText" /> : <p className="readerEmpty">This chapter is still waiting to be written.</p>}
+        {book.viewerRole === "beta" && chapter?._id && <BetaFeedbackPanel bookId={bookId} chapterId={chapter._id} containerRef={contentRef} />}
         <nav className="readerChapterNav">
           <button disabled={chapterIndex === 0} onClick={() => openChapter(chapterIndex - 1)}><FaChevronLeft /> Previous</button>
           <button disabled={chapterIndex >= (book.chapters?.length || 1) - 1} onClick={() => openChapter(chapterIndex + 1)}>Next <FaChevronRight /></button>

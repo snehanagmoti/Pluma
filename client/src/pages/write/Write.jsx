@@ -6,7 +6,8 @@ import RelationshipWeb from "../../components/relationshipWeb/RelationshipWeb";
 import { useNavigate, useParams } from "react-router-dom";
 import { FaPlus, FaTrash, FaMagic, FaFeatherAlt, FaCheckCircle, FaBookOpen, FaChartLine, FaComments, FaShieldAlt, FaColumns, FaCodeBranch, FaHeadphones, FaPlay, FaStop } from "react-icons/fa";
 import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdGroups, MdHighlight, MdHub, MdAlternateEmail, MdHistory } from "react-icons/md";
-import ReactQuill from "react-quill-new";
+import ReactQuill, { Quill } from "react-quill-new";
+import QuillCursors from "quill-cursors";
 import useChapterSync from "./useChapterSync";
 import StoryBiblePanel from "./StoryBiblePanel";
 import useSoundscape from "./useSoundscape";
@@ -16,6 +17,13 @@ import StoryGeneratorModal from "./modals/StoryGeneratorModal";
 import ChapterHistoryModal from "./modals/ChapterHistoryModal";
 import useWritingGoal from "./useWritingGoal";
 import ReleaseScheduler from "./ReleaseScheduler";
+import RecapSetting from "./RecapSetting";
+import useLiveCollab from "./useLiveCollab";
+import CoAuthorsPanel from "./CoAuthorsPanel";
+import { useSocketEvent } from "../../realtime/socket";
+
+Quill.register("modules/cursors", QuillCursors);
+const EDITOR_MODULES = { cursors: { transformOnTextChange: true } };
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -35,6 +43,9 @@ export default function Write() {
   const [chapters, setChapters] = useState([{ title: "Chapter 1", content: "", summary: "" }]);
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [privacy, setPrivacy] = useState("public");
+  const [aiRecaps, setAiRecaps] = useState(null);
+  const [coAuthors, setCoAuthors] = useState([]);
+  const [viewerRole, setViewerRole] = useState("author");
   const [projectStatus, setProjectStatus] = useState("draft");
   const [publishing, setPublishing] = useState(false);
   const [autoSaved, setAutoSaved] = useState(false);
@@ -123,9 +134,34 @@ export default function Write() {
 
   const chatMessagesRef = useRef(null);
   const quillRef = useRef(null);
+  const currentUser = useMemo(() => { try { return JSON.parse(localStorage.getItem("user") || "null"); } catch { return null; } }, []);
   const { startSoundscape, stopSoundscape } = useSoundscape();
   const [projectReady, setProjectReady] = useState(false);
-  const chapterSync = useChapterSync({ bookId, chapters, setChapters, enabled: projectReady });
+  const activeChapterId = chapters[activeChapterIdx]?._id ? String(chapters[activeChapterIdx]._id) : null;
+  const collab = useLiveCollab({
+    bookId,
+    chapterId: activeChapterId,
+    quillRef,
+    enabled: projectReady && (coAuthors.length > 0 || viewerRole === "coauthor"),
+    user: currentUser,
+  });
+  const chapterSync = useChapterSync({
+    bookId,
+    chapters,
+    setChapters,
+    enabled: projectReady,
+    // While co-writing, only the session's leader saves the shared chapter.
+    shouldSave: chapter => !(collab.active && String(chapter._id) === activeChapterId && !collab.leader),
+    onSaved: collab.announceSaved,
+  });
+  // The leader saved: adopt the new version as our own baseline.
+  useSocketEvent("collab:saved", ({ chapterId, version }) => {
+    setChapters(current => {
+      const next = current.map(chapter => (String(chapter._id) === chapterId ? { ...chapter, version } : chapter));
+      chapterSync.trackSaved(next.filter(chapter => String(chapter._id) === chapterId));
+      return next;
+    });
+  });
   const { markSaved } = chapterSync;
 
   // Build the RAG payload to send with AI requests
@@ -241,6 +277,9 @@ export default function Write() {
         ]);
         const loaded = chapterResponse.data.chapters || [];
         applyDraft({ ...response.data, chapters: loaded });
+        setAiRecaps(Boolean(response.data.aiRecaps));
+        setCoAuthors(response.data.coAuthors || []);
+        setViewerRole(response.data.viewerRole || "author");
         markSaved(loaded);
       } catch (error) {
         const recovery = localStorage.getItem(`pluma_draft_${bookId}`);
@@ -337,9 +376,8 @@ export default function Write() {
   };
 
   const handleChapterChange = (field, value) => {
-    const updated = [...chapters];
-    updated[activeChapterIdx] = { ...updated[activeChapterIdx], [field]: value };
-    setChapters(updated);
+    // Functional update: live co-writing can deliver several edits per render.
+    setChapters(current => current.map((chapter, index) => (index === activeChapterIdx ? { ...chapter, [field]: value } : chapter)));
   };
 
   const handleGenreToggle = (genre) => {
@@ -1024,6 +1062,8 @@ export default function Write() {
                     }}
                   />
                 )}
+                {aiRecaps !== null && viewerRole === "author" && <RecapSetting bookId={bookId} initial={aiRecaps} />}
+                <CoAuthorsPanel bookId={bookId} isAuthor={viewerRole === "author"} collab={collab} onChange={setCoAuthors} />
               </div>
               {chapters[activeChapterIdx]?.summary && (
                 <div className="chapterSummaryBar">
@@ -1035,6 +1075,7 @@ export default function Write() {
                 theme="snow"
                 className="chapterContentInputQuill"
                 placeholder="Start writing your story..."
+                modules={EDITOR_MODULES}
                 value={chapters[activeChapterIdx]?.content || ""}
                 onChange={handleEditorContentChange}
               />

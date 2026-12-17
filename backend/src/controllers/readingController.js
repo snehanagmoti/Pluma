@@ -4,6 +4,7 @@ const ReadingProgress = require("../models/ReadingProgress");
 const Interaction = require("../models/Interaction");
 const User = require("../models/User");
 const logger = require("../utils/logger");
+const { canRead } = require("../services/bookAccess");
 const { recordReadingDay, getReadingStats, setYearlyGoal } = require("../services/readingStats");
 
 const getProgress = async (req, res) => {
@@ -14,8 +15,8 @@ const getProgress = async (req, res) => {
 
 const saveProgress = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.bookId)) return res.status(400).json({ message: "Invalid book" });
-  const book = await Book.findOne({ _id: req.params.bookId, $or: [{ privacy: "public" }, { userId: req.user.id }] }).select("chapterCount genres pages").lean();
-  if (!book) return res.status(404).json({ message: "Book not found" });
+  const book = await Book.findById(req.params.bookId).select("chapterCount genres pages privacy userId").lean();
+  if (!book || !(await canRead(book, req.user.id))) return res.status(404).json({ message: "Book not found" });
   const maxChapter = Math.max(0, (book.chapterCount || 1) - 1);
   const chapterIndex = Math.min(maxChapter, Math.max(0, Number(req.body.chapterIndex) || 0));
   const scrollPercent = Math.min(100, Math.max(0, Number(req.body.scrollPercent) || 0));
