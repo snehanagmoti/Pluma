@@ -155,3 +155,48 @@ describe("legacy chapter migration", () => {
     expect(await Chapter.countDocuments({ book: insertedId })).toBe(2);
   });
 });
+
+describe("chapter version history", () => {
+  const ChapterRevision = require("../src/models/ChapterRevision");
+  const waitForRevisions = async (chapterId, count) => {
+    for (let i = 0; i < 50; i += 1) {
+      if (await ChapterRevision.countDocuments({ chapter: chapterId }) >= count) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+
+  it("keeps at most one autosave revision per interval and restores one (undoably)", async () => {
+    const author = await registerUser(app);
+    const stranger = await registerUser(app);
+    const book = await createBook(author);
+    const chapter = book.chapters[0];
+    const base = `/api/books/${book._id}/chapters/${chapter._id}`;
+
+    const first = await request(app).patch(base).set(author.auth).send({ content: "<p>draft two</p>", version: 1 }).expect(200);
+    expect(first.body).toMatchObject({ version: 2, wordCount: 2, title: "One" });
+    expect(first.body.content).toBeUndefined();
+    await waitForRevisions(chapter._id, 1);
+    await request(app).patch(base).set(author.auth).send({ content: "<p>draft three</p>", version: 2 }).expect(200);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(await ChapterRevision.countDocuments({ chapter: chapter._id })).toBe(1); // within the interval
+
+    const list = await request(app).get(`${base}/revisions`).set(author.auth).expect(200);
+    expect(list.body.revisions).toHaveLength(1);
+    expect(list.body.revisions[0]).toMatchObject({ version: 1, wordCount: 3 });
+    expect(list.body.revisions[0].content).toBeUndefined();
+    await request(app).get(`${base}/revisions`).set(stranger.auth).expect(403);
+
+    const revisionId = list.body.revisions[0]._id;
+    const full = await request(app).get(`${base}/revisions/${revisionId}`).set(author.auth).expect(200);
+    expect(full.body.content).toBe("<p>first words here</p>");
+
+    await request(app).post(`${base}/revisions/${revisionId}/restore`).set(author.auth).send({ version: 1 }).expect(409);
+    const restored = await request(app).post(`${base}/revisions/${revisionId}/restore`).set(author.auth).send({ version: 3 }).expect(200);
+    expect(restored.body).toMatchObject({ content: "<p>first words here</p>", version: 4 });
+    const after = await request(app).get(`${base}/revisions`).set(author.auth).expect(200);
+    expect(after.body.revisions[0]).toMatchObject({ version: 3, reason: "restore" }); // the text before the restore
+
+    await request(app).delete(`/api/books/${book._id}`).set(author.auth).expect(200);
+    expect(await ChapterRevision.countDocuments({ book: book._id })).toBe(0);
+  });
+});

@@ -34,8 +34,12 @@ const getOutline = bookId =>
 const getFullChapters = bookId =>
   Chapter.find({ book: bookId }).sort({ order: 1 }).lean();
 
-const deleteChaptersForBooks = bookIds =>
-  Chapter.deleteMany({ book: { $in: bookIds.map(id => new mongoose.Types.ObjectId(String(id))) } });
+const deleteChaptersForBooks = async bookIds => {
+  const ids = bookIds.map(id => new mongoose.Types.ObjectId(String(id)));
+  const ChapterRevision = require("../models/ChapterRevision");
+  await ChapterRevision.deleteMany({ book: { $in: ids } });
+  return Chapter.deleteMany({ book: { $in: ids } });
+};
 
 // Moves chapters embedded in legacy Book documents into the chapters
 // collection. Idempotent: the embedded subdocument _id is reused as the

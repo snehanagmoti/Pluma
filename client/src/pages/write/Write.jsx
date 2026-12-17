@@ -5,7 +5,7 @@ import API from "../../config/axios";
 import RelationshipWeb from "../../components/relationshipWeb/RelationshipWeb";
 import { useNavigate, useParams } from "react-router-dom";
 import { FaPlus, FaTrash, FaMagic, FaFeatherAlt, FaCheckCircle, FaBookOpen, FaChartLine, FaComments, FaShieldAlt, FaColumns, FaCodeBranch, FaHeadphones, FaPlay, FaStop } from "react-icons/fa";
-import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdGroups, MdHighlight, MdHub, MdAlternateEmail } from "react-icons/md";
+import { MdAutoFixHigh, MdOutlineClose, MdAutoAwesome, MdBrush, MdAccountTree, MdGroups, MdHighlight, MdHub, MdAlternateEmail, MdHistory } from "react-icons/md";
 import ReactQuill from "react-quill-new";
 import useChapterSync from "./useChapterSync";
 import StoryBiblePanel from "./StoryBiblePanel";
@@ -13,6 +13,8 @@ import useSoundscape from "./useSoundscape";
 import CharacterChatModal from "./modals/CharacterChatModal";
 import WritersRoomModal from "./modals/WritersRoomModal";
 import StoryGeneratorModal from "./modals/StoryGeneratorModal";
+import ChapterHistoryModal from "./modals/ChapterHistoryModal";
+import useWritingGoal from "./useWritingGoal";
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -58,6 +60,7 @@ export default function Write() {
 
   // ─── NEW STATE: Story Context (RAG) ───
   const [showContextPanel, setShowContextPanel] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [storyContext, setStoryContext] = useState({
     characters: [],
     locations: [],
@@ -832,6 +835,11 @@ export default function Write() {
   };
 
   const wordCount = chapters[activeChapterIdx]?.content?.replace(/<[^>]+>/g, "").split(/\s+/).filter(Boolean).length || 0;
+  const totalWords = useMemo(
+    () => chapters.reduce((sum, chapter) => sum + (chapter.content?.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length || 0), 0),
+    [chapters]
+  );
+  const writingGoal = useWritingGoal(bookId, totalWords, projectReady);
   const readingTime = Math.max(1, Math.ceil(wordCount / 200));
 
   if (projectLoading) {
@@ -997,6 +1005,11 @@ export default function Write() {
                 >
                   <MdAutoAwesome /> Index for AI
                 </button>
+                {chapters[activeChapterIdx]?._id && (
+                  <button className="summarizeChapterBtn" onClick={() => setShowHistory(true)} title="See and restore earlier versions of this chapter">
+                    <MdHistory /> History
+                  </button>
+                )}
               </div>
               {chapters[activeChapterIdx]?.summary && (
                 <div className="chapterSummaryBar">
@@ -1031,6 +1044,20 @@ export default function Write() {
               <div className="writeStats">
                 <span>{wordCount} words</span>
                 <span>~{readingTime} min read</span>
+                <label className="writeGoal" title="Words written in this book today, against your daily goal">
+                  <span>Today {writingGoal.written} / </span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={20000}
+                    step={50}
+                    value={writingGoal.goal}
+                    onChange={event => writingGoal.setGoal(event.target.value)}
+                    aria-label="Daily word goal"
+                  />
+                  <span className="writeGoalBar" aria-hidden="true"><span style={{ width: `${writingGoal.progress * 100}%` }} /></span>
+                  {writingGoal.progress >= 1 && <span className="writeGoalDone">Goal reached</span>}
+                </label>
               </div>
             </div>
 
@@ -1469,6 +1496,21 @@ export default function Write() {
           writersRoomResult={writersRoomResult}
           insertWritersRoomResult={insertWritersRoomResult}
           setWritersRoomStep={setWritersRoomStep}
+        />
+      )}
+
+      {showHistory && chapters[activeChapterIdx]?._id && (
+        <ChapterHistoryModal
+          bookId={bookId}
+          chapter={chapters[activeChapterIdx]}
+          flush={chapterSync.flush}
+          onRestored={restored => {
+            const index = chapters.findIndex(chapter => chapter._id === restored._id);
+            const next = chapters.map((chapter, i) => (i === index ? { ...chapter, ...restored } : chapter));
+            chapterSync.trackSaved([next[index]]);
+            setChapters(next);
+          }}
+          onClose={() => setShowHistory(false)}
         />
       )}
 

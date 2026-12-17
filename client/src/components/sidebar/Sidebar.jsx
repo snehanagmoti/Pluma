@@ -38,6 +38,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${isActive('/') ? 'active' : ''}`}
             onClick={() => navigate("/")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <HiHome className="sidebarIcon" />
             <span className="sidebarListItemText">Discover Books</span>
@@ -45,6 +48,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${isActive('/catalog') ? 'active' : ''}`}
             onClick={() => navigate("/catalog")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/catalog"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <MdLibraryBooks className="sidebarIcon" />
             <span className="sidebarListItemText">Real Book Catalog</span>
@@ -52,6 +58,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${isActive('/community') ? 'active' : ''}`}
             onClick={() => navigate("/community")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/community"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <MdForum className="sidebarIcon" />
             <span className="sidebarListItemText">Community Feed</span>
@@ -59,6 +68,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${location.pathname.startsWith('/messages') ? 'active' : ''}`}
             onClick={() => navigate("/messages")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/messages"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <FaEnvelope className="sidebarIcon" />
             <span className="sidebarListItemText">Messages</span>
@@ -66,6 +78,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${isActive('/notifications') ? 'active' : ''}`}
             onClick={() => navigate("/notifications")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/notifications"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <FaBell className="sidebarIcon" />
             <span className="sidebarListItemText">Notifications</span>
@@ -73,6 +88,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${isActive('/bookmarks') ? 'active' : ''}`}
             onClick={() => navigate("/bookmarks")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/bookmarks"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <MdBookmark className="sidebarIcon" />
             <span className="sidebarListItemText">Bookmarks</span>
@@ -80,6 +98,9 @@ export default function Sidebar() {
           <li
             className={`sidebarListItem ${location.pathname.startsWith('/groups') ? 'active' : ''}`}
             onClick={() => navigate("/groups")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (() => navigate("/groups"))(); } }}
+            role="link"
+            tabIndex={0}
           >
             <MdGroup className="sidebarIcon" />
             <span className="sidebarListItemText">Channels & Clubs</span>

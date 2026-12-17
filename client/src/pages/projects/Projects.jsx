@@ -5,6 +5,7 @@ import Topbar from "../../components/topbar/Topbar";
 import Sidebar from "../../components/sidebar/Sidebar";
 import API from "../../config/axios";
 import "./Projects.css";
+import BookCover from "../../components/bookCover/BookCover";
 
 export default function Projects() {
   const navigate = useNavigate();
@@ -62,7 +63,7 @@ export default function Projects() {
         {loading ? <div className="projectsState">Loading your studio…</div> : projects.length ? (
           <section className="projectsGrid">
             {projects.map(project => <article className="projectCard" key={project._id}>
-              <div className="projectCover">{project.cover ? <img src={project.cover} alt="" /> : <FaBookOpen />}</div>
+              <div className="projectCover"><BookCover book={project} alt="" /></div>
               <div className="projectBody">
                 <div className="projectMeta"><span className={`projectStatus projectStatus-${project.status || "draft"}`}>{project.status || (project.privacy === "public" ? "published" : "draft")}</span><time>{new Date(project.updatedAt).toLocaleDateString()}</time></div>
                 <h2>{project.title || "Untitled story"}</h2>

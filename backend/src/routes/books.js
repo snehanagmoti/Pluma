@@ -3,6 +3,7 @@ const router = require("express").Router();
 const { validateObjectIdParam } = require("../middleware/validateObjectId");
 router.param("id", validateObjectIdParam);
 router.param("chapterId", validateObjectIdParam);
+router.param("revisionId", validateObjectIdParam);
 const { verifyToken } = require("../middleware/auth");
 const {
   createBook,
@@ -24,6 +25,9 @@ const {
   createChapter,
   updateChapter,
   deleteChapter,
+  listChapterRevisions,
+  getChapterRevision,
+  restoreChapterRevision,
   reorderChapters,
   replaceChapters,
 } = require("../controllers/chapterController");
@@ -46,6 +50,9 @@ router.put("/:id/chapters/order", verifyToken, reorderChapters);
 router.get("/:id/chapters/:chapterId", verifyToken, getChapter);
 router.patch("/:id/chapters/:chapterId", verifyToken, updateChapter);
 router.delete("/:id/chapters/:chapterId", verifyToken, deleteChapter);
+router.get("/:id/chapters/:chapterId/revisions", verifyToken, listChapterRevisions);
+router.get("/:id/chapters/:chapterId/revisions/:revisionId", verifyToken, getChapterRevision);
+router.post("/:id/chapters/:chapterId/revisions/:revisionId/restore", verifyToken, restoreChapterRevision);
 
 router.get("/:id", verifyToken, getBook);
 router.put("/:id", verifyToken, updateBook);

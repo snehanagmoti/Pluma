@@ -1,0 +1,71 @@
+.bookCover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bookCoverGenerated {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 14% 12%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-align: left;
+  font-family: "Lora", Georgia, serif;
+}
+
+/* Spine shadow and paper grain, so generated covers read as books. */
+.bookCoverGenerated::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7%;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0));
+}
+
+.bookCoverRule {
+  width: 34px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.bookCoverTitle {
+  font-size: clamp(1rem, 2.1vw, 1.5rem);
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bookCoverAuthor {
+  font-family: "Poppins", system-ui, sans-serif;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.bookCoverGenre {
+  position: absolute;
+  left: 12%;
+  bottom: 8%;
+  font-family: "Poppins", system-ui, sans-serif;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  opacity: 0.7;
+}
+
+.bookCover-large .bookCoverTitle { font-size: clamp(1.4rem, 3vw, 2rem); }
+.bookCover-small { padding: 10%; gap: 4px; }
+.bookCover-small .bookCoverTitle { font-size: 0.8rem; -webkit-line-clamp: 3; }
+.bookCover-small .bookCoverAuthor,
+.bookCover-small .bookCoverGenre { display: none; }

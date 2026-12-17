@@ -11,6 +11,7 @@ import { MdTranslate } from "react-icons/md";
 import { HiMinus, HiPlus } from "react-icons/hi";
 import SafeRichText from "../../components/safeRichText/SafeRichText";
 import useChapterText from "../../hooks/useChapterText";
+import BookCover from "../../components/bookCover/BookCover";
 
 export default function Single() {
   const { bookId } = useParams();
@@ -149,11 +150,7 @@ export default function Single() {
           {/* Book Header */}
           <div className="singleHeader">
             <div className="singleHeaderLeft">
-              <img
-                className="singleCover"
-                src={book.cover || "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400"}
-                alt={book.title}
-              />
+              <BookCover book={book} className="singleCover" size="large" />
             </div>
             <div className="singleHeaderRight">
               <h1 className="singleTitle">{book.title}</h1>
