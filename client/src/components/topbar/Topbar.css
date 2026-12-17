@@ -320,3 +320,9 @@
     width: 40px;
   }
 }
+
+/* Below 900px these live in the bottom navigation bar. */
+@media screen and (max-width: 900px) {
+  .topbarDesktopOnly { display: none !important; }
+  .topbarLinks { gap: 6px; }
+}

@@ -3,6 +3,7 @@ import "./BookCard.css";
 import { useNavigate } from "react-router-dom";
 import { FaStar, FaHeart, FaEye } from "react-icons/fa";
 import API from "../../config/axios";
+import BookCover from "../bookCover/BookCover";
 
 export default function BookCard({ book, onSave, saved = false, context = "book-card" }) {
   const navigate = useNavigate();
@@ -18,26 +19,25 @@ export default function BookCard({ book, onSave, saved = false, context = "book-
   };
 
   return (
-    <div className="bookCard" onClick={openBook} role="button" tabIndex={0} onKeyDown={event => { if (event.key === "Enter") openBook(); }}>
+    // The whole card is clickable with a mouse; keyboard and screen-reader
+    // users get one real button (the title), so controls never nest.
+    <div className="bookCard" onClick={openBook}>
       <div className="bookCardImgWrapper">
-        <img
-          className="bookCardImg"
-          src={book.cover || "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400"}
-          alt={book.title}
-          loading="lazy"
-        />
+        <BookCover book={book} className="bookCardImg" />
         <div className="bookCardOverlay">
           <p className="bookCardPreview">
             {book.desc?.substring(0, 120) || "A captivating story awaits..."}
             {book.desc?.length > 120 ? "..." : ""}
           </p>
-          <button className="bookCardReadBtn">{book.isExternal ? "Open book" : "Read now"}</button>
+          <button className="bookCardReadBtn" tabIndex={-1} aria-hidden="true">{book.isExternal ? "Open book" : "Read now"}</button>
         </div>
         {book.isExternal && <span className="bookCardSource">Open Library</span>}
       </div>
 
       <div className="bookCardBody">
-        <h3 className="bookCardTitle">{book.title}</h3>
+        <h3 className="bookCardTitle">
+          <button type="button" className="bookCardTitleBtn" onClick={event => { event.stopPropagation(); openBook(); }}>{book.title}</button>
+        </h3>
         <span className="bookCardAuthor">by {book.authorName}</span>
         {book.recommendation?.reasons?.[0] && <p className="bookCardReason">{book.recommendation.reasons[0]}</p>}
 

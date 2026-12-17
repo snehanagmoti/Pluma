@@ -95,3 +95,7 @@
   font-size: 15px;
   color: var(--text-muted);
 }
+@media screen and (max-width: 600px) {
+  .bookmarksMain { padding: 20px 16px; min-width: 0; }
+  .bookmarksGrid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+}

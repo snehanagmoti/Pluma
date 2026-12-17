@@ -102,16 +102,16 @@ export default function Topbar({ setQuery }) {
 
       <div className="topbarRight">
         <div className="topbarLinks">
-          <div className="topbarIconItem writeBtn" onClick={() => navigate("/projects")} title="Write">
+          <div className="topbarIconItem writeBtn topbarDesktopOnly" onClick={() => navigate("/projects")} title="Write">
             <FaPen style={{ fontSize: "14px" }} />
             <span className="writeBtnText">Write</span>
           </div>
 
-          <div className="topbarIconItem" onClick={() => navigate("/")} title="Home">
+          <div className="topbarIconItem topbarDesktopOnly" onClick={() => navigate("/")} title="Home">
             <HiHome />
           </div>
 
-          <div className="topbarIconItem" onClick={() => navigate("/messages")} title="Messages">
+          <div className="topbarIconItem topbarDesktopOnly" onClick={() => navigate("/messages")} title="Messages">
             <FaEnvelope />
           </div>
 
