@@ -1,6 +1,5 @@
-const jwt = require("jsonwebtoken");
 const logger = require("../utils/logger");
-const { ACCESS_COOKIE } = require("../services/sessionService");
+const { ACCESS_COOKIE, verifyAccessToken } = require("../services/sessionService");
 
 // Browsers authenticate with the httpOnly access cookie; scripts and API
 // clients may send "Authorization: Bearer <token>" instead.
@@ -11,7 +10,7 @@ const readToken = req => {
   return cookie ? { token: cookie, via: "cookie" } : { token: "", via: null };
 };
 
-const verify = token => jwt.verify(token, process.env.JWT_SECRET);
+const verify = token => verifyAccessToken(token);
 
 // Requires a valid access token and attaches its payload to req.user.
 const verifyToken = (req, res, next) => {

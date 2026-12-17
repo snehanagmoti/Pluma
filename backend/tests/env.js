@@ -10,3 +10,6 @@ delete process.env.KAFKA_BROKERS;
 delete process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
+// Parallel test workers starve each other of CPU, which would look like
+// overload to the load shedder. Its own test turns it back on.
+process.env.LOAD_SHEDDING = "false";

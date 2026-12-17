@@ -39,33 +39,51 @@ const similarity = (left, right) => {
   return 0.8 * genreSimilarity + 0.2 * sameAuthor;
 };
 
-const rankCandidates = ({ candidates, excluded, profile, neighbors, followedAuthors, titles, weights, mode }) => {
-  const activeWeights = mode === "trending" ? TRENDING_WEIGHTS : weights;
+// Scores every candidate, then explains only the ones that can still reach
+// the shelf (`keep`): building reasons and signal maps for thousands of
+// candidates was the costliest part of a feed request under load.
+const rankCandidates = ({ candidates, excluded, profile, neighbors, followedAuthors, titles, weights, mode, keep = Infinity }) => {
+  const activeWeights = Object.entries(mode === "trending" ? TRENDING_WEIGHTS : weights);
   const pool = candidates.filter(book => !excluded.has(book.canonicalId));
   const popularityValues = pool.map(book => Math.log1p((book.views || 0) + (book.addedByCount || 0) * 4 + (book.likesCount || 0) * 3 + (book.ratingCount || book.ratingsCount || 0)));
-  const maxPopularity = Math.max(1, ...popularityValues);
+  let maxPopularity = 1;
+  for (const value of popularityValues) if (value > maxPopularity) maxPopularity = value;
   const now = Date.now();
-  return pool.map((book, index) => {
-    const genres = [...genreSet(book)];
-    const genreAffinity = genres.length ? Math.max(0, ...genres.map(genre => profile.genres.get(genre) || 0)) : 0;
+  const hasProfile = profile.genres.size > 0;
+
+  const scored = new Array(pool.length);
+  for (let index = 0; index < pool.length; index += 1) {
+    const book = pool[index];
+    const genres = genreSet(book);
+    let genreAffinity = 0;
+    let unexplored = false;
+    for (const genre of genres) {
+      const affinity = profile.genres.get(genre);
+      if (affinity === undefined) unexplored = true;
+      else if (affinity > genreAffinity) genreAffinity = affinity;
+    }
     const authorAffinity = profile.authors.get(String(book.authorName || "").toLowerCase()) || 0;
     const neighbor = neighbors.get(book.canonicalId);
+    const count = Math.max(0, Number(book.ratingCount ?? book.ratingsCount) || 0);
+    const popularity = popularityValues[index] / maxPopularity;
     const features = {
       content: clamp01(0.78 * genreAffinity + 0.22 * authorAffinity),
       collaborative: neighbor?.score || 0,
       followed: followedAuthors.has(String(book.userId)) ? 1 : 0,
-      popularity: popularityValues[index] / maxPopularity,
-      quality: (() => {
-        const count = Math.max(0, Number(book.ratingCount ?? book.ratingsCount) || 0);
-        const rating = clamp01((Number(book.rating) || 0) / 5);
-        return clamp01((count / (count + 25)) * rating + (25 / (count + 25)) * 0.72);
-      })(),
+      popularity,
+      quality: clamp01((count / (count + 25)) * clamp01((Number(book.rating) || 0) / 5) + (25 / (count + 25)) * 0.72),
       freshness: book.isExternal ? 0.2 : Math.exp(-Math.max(0, (now - new Date(book.createdAt || 0).getTime()) / 86400000) / 240),
+      novelty: 1 - popularity,
+      exploration: !hasProfile ? 0.8 : unexplored ? 0.75 : 0.25,
     };
-    features.novelty = 1 - features.popularity;
-    features.exploration = profile.genres.size === 0 ? 0.8 : genres.some(genre => !profile.genres.has(genre)) ? 0.75 : 0.25;
-    const score = Object.entries(activeWeights).reduce((sum, [key, weight]) => sum + (features[key] || 0) * weight, 0);
+    let score = 0;
+    for (const [key, weight] of activeWeights) score += (features[key] || 0) * weight;
+    scored[index] = { book, features, genreAffinity, neighbor, score };
+  }
+  scored.sort((a, b) => b.score - a.score);
 
+  return scored.slice(0, keep).map(({ book, features, genreAffinity, neighbor, score }) => {
+    const genres = [...genreSet(book)];
     const reasons = [];
     if (features.followed) reasons.push("New from an author you follow");
     if (neighbor?.score > 0.25 && titles.get(neighbor.because)) reasons.push(`Because you liked ${titles.get(neighbor.because)}`);
@@ -74,7 +92,7 @@ const rankCandidates = ({ candidates, excluded, profile, neighbors, followedAuth
     if (book.sources?.has("rising") && features.popularity > 0.4) reasons.push("Rising this month");
     if (features.quality > 0.7) reasons.push("Strong reader quality signals");
     if (features.popularity > 0.65) reasons.push("Trending with the Pluma community");
-    if (!reasons.length) reasons.push(profile.genres.size ? "A fresh pick to broaden your shelf" : "A highly regarded place to start");
+    if (!reasons.length) reasons.push(hasProfile ? "A fresh pick to broaden your shelf" : "A highly regarded place to start");
 
     const { sources, ...card } = book;
     return {
@@ -86,7 +104,7 @@ const rankCandidates = ({ candidates, excluded, profile, neighbors, followedAuth
         signals: Object.fromEntries(Object.entries(features).map(([key, value]) => [key, Number(value.toFixed(3))])),
       },
     };
-  }).sort((a, b) => b.recommendation.score - a.recommendation.score);
+  });
 };
 
 // Greedy maximal-marginal-relevance: trade a little relevance for variety so

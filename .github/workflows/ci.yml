@@ -118,6 +118,36 @@ jobs:
           grep -q pluma_at jar.txt && grep -q pluma_rt jar.txt
           curl -fs -b jar.txt http://127.0.0.1:5000/api/auth/profile | grep -q ci@pluma.test
           curl -fs -b jar.txt "http://127.0.0.1:5000/api/recommendations?limit=5" > /dev/null
+      # Short reader simulation against the production image: seeded readers
+      # sign in, read chapters and save progress, with latency thresholds.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Seed simulated readers
+        working-directory: backend
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/pluma_ci
+        run: |
+          npm ci
+          npm run seed:scale -- --users 50 --books 300 --saves 5
+      - uses: grafana/setup-k6-action@v1
+      - name: Reader simulation (smoke)
+        run: k6 run -e PROFILE=smoke -e SEED_USERS=50 -e SUMMARY_FILE=k6-summary.json loadtest/reader-simulation.js
       - name: Container logs
         if: always()
         run: docker logs pluma || true
+
+  infra:
+    name: Infrastructure (Terraform fmt + validate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate

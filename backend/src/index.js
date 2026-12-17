@@ -20,6 +20,7 @@ const realtime = require("./realtime");
 const jobs = require("./jobs/queue");
 const activity = require("./services/activityBuffer");
 const { httpMetrics, metricsHandler } = require("./observability/metrics");
+const { loadShedder } = require("./middleware/loadShedder");
 require("./observability/gauges");
 
 const bookRoute = require("./routes/books");
@@ -77,6 +78,7 @@ const createApp = (config = loadEnv()) => {
   app.set("trust proxy", config.TRUST_PROXY);
 
   app.use(httpMetrics());
+  app.use(loadShedder());
   app.use(pinoHttp({
     logger,
     genReqId(req, res) {
@@ -130,6 +132,7 @@ const createApp = (config = loadEnv()) => {
 
   app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
   app.get("/metrics", metricsHandler(config));
+  app.use("/internal", express.json({ limit: "10kb" }), require("./routes/internal"));
   app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
   app.get("/health/ready", (req, res) => {
     const databaseReady = mongoose.connection.readyState === 1;
@@ -167,7 +170,10 @@ const start = async () => {
   // Process background jobs here unless a separate `npm run worker` does.
   if (process.env.JOB_WORKER_INLINE !== "false") {
     jobs.startWorker();
-    jobs.scheduleRecurring().catch(err => logger.warn({ err: err.message }, "Recurring jobs not scheduled"));
+    // In cluster mode only the first worker runs in-process recurring timers.
+    if (!process.env.PLUMA_WORKER_ID || process.env.PLUMA_WORKER_ID === "1") {
+      jobs.scheduleRecurring().catch(err => logger.warn({ err: err.message }, "Recurring jobs not scheduled"));
+    }
   }
   // Keep-alive longer than typical load balancer idle timeouts (60s) to avoid 502s.
   server.keepAliveTimeout = 65_000;
@@ -184,7 +190,8 @@ const shutdown = async () => {
   await mongoose.connection.close().catch(() => undefined);
 };
 
-if (require.main === module) {
+// Starts the server with signal handling (used directly and by cluster.js).
+const run = () => {
   start().catch(err => {
     logger.fatal({ err }, "Failed to start");
     process.exit(1);
@@ -198,6 +205,8 @@ if (require.main === module) {
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   process.on("unhandledRejection", reason => logger.error({ err: reason }, "Unhandled promise rejection"));
-}
+};
 
-module.exports = { app, createApp, start, shutdown };
+if (require.main === module) run();
+
+module.exports = { app, createApp, start, shutdown, run };

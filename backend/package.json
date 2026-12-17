@@ -4,6 +4,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node src/index.js",
+    "start:cluster": "node src/cluster.js",
     "dev": "nodemon src/index.js",
     "test": "jest --runInBand",
     "lint": "eslint .",

@@ -7,6 +7,7 @@
 //   neighbors  item-item model: books co-shelved with this reader's favourites
 //   following  newest books by authors the reader follows
 //   classics   a fixed set of open-licence classics for cold start
+const mongoose = require("mongoose");
 const Book = require("../../models/Book");
 const ItemNeighbors = require("../../models/ItemNeighbors");
 const { CLASSICS } = require("../openLibraryService");
@@ -95,7 +96,6 @@ const loadBooksById = async canonicalIds => {
   const plumaIds = canonicalIds.filter(id => id.startsWith("pluma:")).map(id => id.slice(6)).filter(id => /^[a-f\d]{24}$/i.test(id));
   const classics = CLASSICS.filter(book => canonicalIds.includes(canonicalFor(book)));
   if (!plumaIds.length) return classics;
-  const mongoose = require("mongoose");
   const books = await Book.aggregate([
     { $match: { _id: { $in: plumaIds.map(id => new mongoose.Types.ObjectId(id)) }, ...PUBLIC } },
     { $project: CANDIDATE_PROJECTION },
