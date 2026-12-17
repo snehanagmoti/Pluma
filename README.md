@@ -161,6 +161,14 @@ Offline evaluation on the seeded dataset (400 readers, newest shelved book held 
 
 Under load (50 connections, one API process, unique readers), personalised recommendations serve about 87 requests/second with p99 under 0.9 s.
 
+## Writer and reader features
+
+- **Scheduled chapters.** Authors set a release time per chapter. Until then readers don't see it (book outline, chapter API and cache). A sweeper job runs every minute, claims each due chapter atomically so several workers never double-notify, and notifies the author's followers and readers who saved the book in batches of 5,000.
+- **Writer analytics** (`GET /api/books/:id/analytics`, author only). Readers, completion rate, reach and drop-off per chapter, 30 days of views, and the audience's favourite genres. Index-backed queries, cached for 5 minutes per book.
+- **Reading goals and streaks** (`GET /api/reading/stats/summary`, `PUT /api/reading/stats/goal`). Streak days use the reader's own time zone and cost at most one write per reader per day. Badges and the year-in-books recap are computed from finished books.
+- **Chapter history.** One revision per chapter every 10 minutes while writing, plus one before each restore; the newest 50 are kept.
+- **EPUB export** (`GET /api/books/:id/export.epub`, author only). Streamed one chapter at a time, so memory stays flat for very long books; editor HTML is cleaned into well-formed XHTML.
+
 ## Database migrations
 
 Run once per environment after deploying a change that needs it:

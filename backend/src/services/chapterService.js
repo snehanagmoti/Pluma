@@ -2,7 +2,10 @@ const mongoose = require("mongoose");
 const Chapter = require("../models/Chapter");
 
 const MAX_CHAPTERS_PER_BOOK = 500;
-const OUTLINE_FIELDS = "_id title order wordCount version updatedAt";
+const OUTLINE_FIELDS = "_id title order wordCount version updatedAt releaseAt";
+
+// Chapters scheduled for later are hidden from readers until releaseAt.
+const releasedFilter = (now = new Date()) => ({ $or: [{ releaseAt: null }, { releaseAt: { $lte: now } }] });
 
 const countWords = html => {
   const text = String(html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim();
@@ -28,8 +31,8 @@ const buildChapterDocs = (bookId, chapters, startOrder = 0) =>
     };
   });
 
-const getOutline = bookId =>
-  Chapter.find({ book: bookId }).select(OUTLINE_FIELDS).sort({ order: 1 }).lean();
+const getOutline = (bookId, { includeScheduled = false } = {}) =>
+  Chapter.find({ book: bookId, ...(includeScheduled ? {} : releasedFilter()) }).select(OUTLINE_FIELDS).sort({ order: 1 }).lean();
 
 const getFullChapters = bookId =>
   Chapter.find({ book: bookId }).sort({ order: 1 }).lean();
@@ -111,6 +114,7 @@ module.exports = {
   getFullChapters,
   deleteChaptersForBooks,
   splitEmbeddedChapters,
+  releasedFilter,
   cleanTitle,
   cleanContent,
   cleanSummary,

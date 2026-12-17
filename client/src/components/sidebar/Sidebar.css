@@ -210,3 +210,12 @@
     display: none; /* Hide on smaller screens */
   }
 }
+.sidebarStatsLink {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-pink);
+  text-decoration: none;
+}
+.sidebarStatsLink:hover { text-decoration: underline; }

@@ -63,7 +63,7 @@ export default function Reader() {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       const lastChapter = nextChapter === Math.max(0, (book?.chapters?.length || 1) - 1);
-      API.put(`/reading/${bookId}`, { chapterIndex: nextChapter, scrollPercent: nextProgress, completed: lastChapter && nextProgress >= 95 }).catch(() => undefined);
+      API.put(`/reading/${bookId}`, { chapterIndex: nextChapter, scrollPercent: nextProgress, completed: lastChapter && nextProgress >= 95, tzOffset: new Date().getTimezoneOffset() }).catch(() => undefined);
     }, 650);
   }, [book?.chapters?.length, bookId, chapterIndex]);
 

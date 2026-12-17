@@ -67,7 +67,8 @@ const getChapter = async (req, res) => {
     if (!book) return res.status(404).json({ message: "Book not found" });
     if (!canRead(book, req.user)) return res.status(403).json({ message: "This book is private" });
     const chapter = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).lean();
-    if (!chapter) return res.status(404).json({ message: "Chapter not found" });
+    const hidden = chapter?.releaseAt && chapter.releaseAt > new Date() && book.userId !== req.user.id;
+    if (!chapter || hidden) return res.status(404).json({ message: "Chapter not found" });
     res.set("Cache-Control", "private, max-age=0, must-revalidate");
     res.status(200).json(chapter);
   } catch (err) {
@@ -104,24 +105,33 @@ const updateChapter = withOwnedBook(async (req, res, book) => {
     set.wordCount = countWords(set.content);
   }
   if (req.body.summary !== undefined) set.summary = cleanSummary(req.body.summary);
+  const unset = {};
+  if (req.body.releaseAt !== undefined) {
+    const release = parseReleaseAt(req.body.releaseAt);
+    if (release === undefined) return res.status(400).json({ message: "releaseAt must be a date within the next year, or null" });
+    set.releaseAt = release;
+    if (release && release > new Date()) set.releasePending = true;
+    else unset.releasePending = 1;
+  }
   if (!Object.keys(set).length) return res.status(400).json({ message: "Nothing to update" });
 
   // Returns the chapter as it was, so a revision can be kept without
   // another read; the response is built from it plus the applied change.
   const previous = await Chapter.findOneAndUpdate(
     { _id: req.params.chapterId, book: book._id, version },
-    { $set: set, $inc: { version: 1 } },
+    { $set: set, $inc: { version: 1 }, ...(Object.keys(unset).length && { $unset: unset }) },
     { new: false, runValidators: true, projection: set.content !== undefined ? `${OUTLINE_FIELDS} content book` : OUTLINE_FIELDS }
   ).lean();
   if (previous) {
     if (set.content !== undefined && previous.content !== set.content) revisions.snapshotInBackground(previous);
-    if (set.title !== undefined) await dropBookCache(book._id);
+    if (set.title !== undefined || set.releaseAt !== undefined) await dropBookCache(book._id);
     Book.updateOne({ _id: book._id }, { $currentDate: { updatedAt: true } }).exec().catch(() => undefined);
     return res.status(200).json({
       _id: previous._id,
       title: previous.title,
       order: previous.order,
       wordCount: previous.wordCount,
+      releaseAt: set.releaseAt !== undefined ? set.releaseAt : previous.releaseAt ?? null,
       ...(set.title !== undefined && { title: set.title }),
       ...(set.wordCount !== undefined && { wordCount: set.wordCount }),
       version: previous.version + 1,
@@ -132,6 +142,16 @@ const updateChapter = withOwnedBook(async (req, res, book) => {
   if (!current) return res.status(404).json({ message: "Chapter not found" });
   return res.status(409).json({ message: "This chapter was changed somewhere else", chapter: current });
 });
+
+// null/"" = visible now; a date = hidden from readers until then (max a year
+// ahead). Returns undefined for anything invalid.
+const MAX_SCHEDULE_MS = 366 * 86400000;
+const parseReleaseAt = value => {
+  if (value === null || value === "") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date.getTime() > Date.now() + MAX_SCHEDULE_MS) return undefined;
+  return date;
+};
 
 // DELETE /books/:id/chapters/:chapterId
 const deleteChapter = withOwnedBook(async (req, res, book) => {

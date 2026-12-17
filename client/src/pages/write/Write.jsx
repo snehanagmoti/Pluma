@@ -15,6 +15,7 @@ import WritersRoomModal from "./modals/WritersRoomModal";
 import StoryGeneratorModal from "./modals/StoryGeneratorModal";
 import ChapterHistoryModal from "./modals/ChapterHistoryModal";
 import useWritingGoal from "./useWritingGoal";
+import ReleaseScheduler from "./ReleaseScheduler";
 import "react-quill-new/dist/quill.snow.css";
 
 const GENRE_OPTIONS = [
@@ -1009,6 +1010,19 @@ export default function Write() {
                   <button className="summarizeChapterBtn" onClick={() => setShowHistory(true)} title="See and restore earlier versions of this chapter">
                     <MdHistory /> History
                   </button>
+                )}
+                {chapters[activeChapterIdx]?._id && (
+                  <ReleaseScheduler
+                    key={chapters[activeChapterIdx]._id}
+                    bookId={bookId}
+                    chapter={chapters[activeChapterIdx]}
+                    flush={chapterSync.flush}
+                    onSaved={saved => {
+                      const next = chapters.map(chapter => (chapter._id === saved._id ? { ...chapter, version: saved.version, releaseAt: saved.releaseAt } : chapter));
+                      chapterSync.trackSaved(next.filter(chapter => chapter._id === saved._id));
+                      setChapters(next);
+                    }}
+                  />
                 )}
               </div>
               {chapters[activeChapterIdx]?.summary && (

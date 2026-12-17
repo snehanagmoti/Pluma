@@ -1,0 +1,29 @@
+.analyticsPage { display: flex; min-height: calc(100vh - 64px); background: var(--bg-primary); }
+.analyticsMain { flex: 1; min-width: 0; padding: 32px clamp(18px, 5vw, 64px) 96px; display: flex; flex-direction: column; gap: 22px; }
+.analyticsBack { align-self: flex-start; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--text-secondary); cursor: pointer; padding: 0; }
+.analyticsHero span { color: var(--accent-pink); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.analyticsHero h1 { font-family: var(--font-reading); font-size: clamp(30px, 4vw, 46px); margin: 4px 0; color: var(--text-primary); }
+.analyticsHero p, .analyticsHint { color: var(--text-secondary); font-size: 14px; margin: 0; }
+.analyticsTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
+.analyticsTile { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; }
+.analyticsTile small { color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: .08em; }
+.analyticsTile strong { font-size: 24px; color: var(--text-primary); }
+.analyticsCard { background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 18px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.analyticsCard h2 { margin: 0; font-size: 18px; color: var(--text-primary); }
+.analyticsChapters, .analyticsGenres { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.analyticsChapters li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 2fr minmax(140px, auto); gap: 12px; align-items: center; font-size: 14px; }
+.analyticsChapterName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.analyticsValue { color: var(--text-secondary); font-size: 13px; text-align: right; }
+.analyticsBar { position: relative; height: 10px; border-radius: 999px; background: var(--border-light); overflow: hidden; }
+.analyticsBar span { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent-red), var(--accent-pink)); }
+.analyticsRow { display: grid; grid-template-columns: 1.4fr 1fr; gap: 22px; }
+.analyticsDaily { display: flex; align-items: flex-end; gap: 3px; height: 140px; }
+.analyticsDaily span { flex: 1; min-width: 2px; border-radius: 3px 3px 0 0; background: var(--accent-pink); opacity: .8; }
+.analyticsGenres li { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; font-size: 14px; text-transform: capitalize; color: var(--text-primary); }
+.analyticsState { padding: 40px; text-align: center; border: 1px dashed var(--border-light); border-radius: 18px; color: var(--text-secondary); background: var(--bg-card); }
+@media (max-width: 900px) {
+  .analyticsPage > .sidebar { display: none; }
+  .analyticsRow { grid-template-columns: 1fr; }
+  .analyticsChapters li { grid-template-columns: 1fr; gap: 4px; }
+  .analyticsValue { text-align: left; }
+}

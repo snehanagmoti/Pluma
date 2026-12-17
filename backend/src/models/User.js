@@ -94,7 +94,13 @@ const userSchema = new mongoose.Schema(
       totalPagesRead: { type: Number, default: 0 },
       favoriteGenres: [{ type: String }],
       readingStreak: { type: Number, default: 0 },
+      longestStreak: { type: Number, default: 0 },
       lastReadDate: { type: Date },
+      // Day number (days since 1970 in the reader's own time zone) of the
+      // last reading session; drives the daily streak.
+      lastReadDay: { type: Number },
+      goalYear: { type: Number },
+      goalBooks: { type: Number, min: 1, max: 1000 },
     },
     // --- Preferences ---
     preferredLanguage: {

@@ -3,7 +3,7 @@ import "./Sidebar.css";
 import { MdGroup, MdBookmark, MdForum, MdLibraryBooks } from "react-icons/md";
 import { FaBookOpen, FaFeatherAlt, FaEnvelope, FaBell } from "react-icons/fa";
 import { HiHome } from "react-icons/hi";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 
 export default function Sidebar() {
   const navigate = useNavigate();
@@ -128,6 +128,7 @@ export default function Sidebar() {
               <span className="sidebarStatLabel">Current Streak</span>
             </div>
           </div>
+          <Link to="/reading-stats" className="sidebarStatsLink">Goals, badges and your year in books</Link>
         </div>
 
       </div>

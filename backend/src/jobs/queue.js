@@ -104,6 +104,7 @@ const startWorker = ({ concurrency = Number(process.env.JOBS_CONCURRENCY) || 5 }
 // runs them on a timer (and once soon after start if the model is empty).
 const RECURRING = [
   { name: "recs.trainNeighbors", everyMs: (Number(process.env.REC_TRAIN_EVERY_HOURS) || 6) * 3600000 },
+  { name: "chapters.releaseDue", everyMs: 60_000 },
 ];
 const timers = [];
 const scheduleRecurring = async () => {

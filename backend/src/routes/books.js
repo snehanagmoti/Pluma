@@ -1,5 +1,6 @@
 // src/routes/books.js
 const router = require("express").Router();
+const createRateLimiter = require("../middleware/rateLimiter");
 const { validateObjectIdParam } = require("../middleware/validateObjectId");
 router.param("id", validateObjectIdParam);
 router.param("chapterId", validateObjectIdParam);
@@ -18,6 +19,8 @@ const {
   updatePlanningBoard,
   getStoryCanvas,
   updateStoryCanvas,
+  getBookAnalytics,
+  exportEpub,
 } = require("../controllers/bookController");
 const {
   listChapters,
@@ -43,6 +46,8 @@ router.put("/:id/planning", verifyToken, updatePlanningBoard);
 router.get("/:id/canvas", verifyToken, getStoryCanvas);
 router.put("/:id/canvas", verifyToken, updateStoryCanvas);
 // Chapters (one document each; see models/Chapter.js)
+router.get("/:id/analytics", verifyToken, getBookAnalytics);
+router.get("/:id/export.epub", verifyToken, createRateLimiter(10, 60, { name: "book-export" }), exportEpub);
 router.get("/:id/chapters", verifyToken, listChapters);
 router.post("/:id/chapters", verifyToken, createChapter);
 router.put("/:id/chapters", verifyToken, replaceChapters);
