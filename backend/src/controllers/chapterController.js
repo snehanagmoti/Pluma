@@ -2,6 +2,8 @@ const Book = require("../models/Book");
 const Chapter = require("../models/Chapter");
 const redisClient = require("../config/redis");
 const logger = require("../utils/logger");
+const ChapterRevision = require("../models/ChapterRevision");
+const revisions = require("../services/revisionService");
 const {
   MAX_CHAPTERS_PER_BOOK,
   OUTLINE_FIELDS,
@@ -104,15 +106,27 @@ const updateChapter = withOwnedBook(async (req, res, book) => {
   if (req.body.summary !== undefined) set.summary = cleanSummary(req.body.summary);
   if (!Object.keys(set).length) return res.status(400).json({ message: "Nothing to update" });
 
-  const updated = await Chapter.findOneAndUpdate(
+  // Returns the chapter as it was, so a revision can be kept without
+  // another read; the response is built from it plus the applied change.
+  const previous = await Chapter.findOneAndUpdate(
     { _id: req.params.chapterId, book: book._id, version },
     { $set: set, $inc: { version: 1 } },
-    { new: true, runValidators: true, projection: OUTLINE_FIELDS }
+    { new: false, runValidators: true, projection: set.content !== undefined ? `${OUTLINE_FIELDS} content book` : OUTLINE_FIELDS }
   ).lean();
-  if (updated) {
+  if (previous) {
+    if (set.content !== undefined && previous.content !== set.content) revisions.snapshotInBackground(previous);
     if (set.title !== undefined) await dropBookCache(book._id);
     Book.updateOne({ _id: book._id }, { $currentDate: { updatedAt: true } }).exec().catch(() => undefined);
-    return res.status(200).json(updated);
+    return res.status(200).json({
+      _id: previous._id,
+      title: previous.title,
+      order: previous.order,
+      wordCount: previous.wordCount,
+      ...(set.title !== undefined && { title: set.title }),
+      ...(set.wordCount !== undefined && { wordCount: set.wordCount }),
+      version: previous.version + 1,
+      updatedAt: new Date(),
+    });
   }
   const current = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).lean();
   if (!current) return res.status(404).json({ message: "Chapter not found" });
@@ -125,6 +139,7 @@ const deleteChapter = withOwnedBook(async (req, res, book) => {
   if (count <= 1) return res.status(400).json({ message: "A book needs at least one chapter" });
   const removed = await Chapter.findOneAndDelete({ _id: req.params.chapterId, book: book._id }).select("_id").lean();
   if (!removed) return res.status(404).json({ message: "Chapter not found" });
+  await revisions.deleteForChapters([removed._id]);
   const chapterCount = await syncChapterCount(book._id);
   res.status(200).json({ deleted: removed._id, chapterCount });
 });
@@ -152,12 +167,52 @@ const replaceChapters = withOwnedBook(async (req, res, book) => {
   // Insert first, then delete the old set, so a failure never leaves the book empty.
   const inserted = await Chapter.insertMany(docs);
   const keep = inserted.map(c => c._id);
+  const replaced = await Chapter.find({ book: book._id, _id: { $nin: keep } }).select("_id").lean();
   await Chapter.deleteMany({ book: book._id, _id: { $nin: keep } });
+  await revisions.deleteForChapters(replaced.map(chapter => chapter._id));
   await syncChapterCount(book._id);
   res.status(200).json({ chapters: await getFullChapters(book._id) });
 });
 
+// GET /books/:id/chapters/:chapterId/revisions
+const listChapterRevisions = withOwnedBook(async (req, res, book) => {
+  const exists = await Chapter.exists({ _id: req.params.chapterId, book: book._id });
+  if (!exists) return res.status(404).json({ message: "Chapter not found" });
+  res.status(200).json({ revisions: await revisions.listRevisions(req.params.chapterId) });
+});
+
+// GET /books/:id/chapters/:chapterId/revisions/:revisionId
+const getChapterRevision = withOwnedBook(async (req, res, book) => {
+  const revision = await ChapterRevision.findOne({ _id: req.params.revisionId, chapter: req.params.chapterId, book: book._id }).lean();
+  if (!revision) return res.status(404).json({ message: "Revision not found" });
+  res.status(200).json(revision);
+});
+
+// POST /books/:id/chapters/:chapterId/revisions/:revisionId/restore  { version }
+// Keeps the current text as a revision first, so a restore can be undone.
+const restoreChapterRevision = withOwnedBook(async (req, res, book) => {
+  const version = Number(req.body?.version);
+  if (!Number.isInteger(version) || version < 1) return res.status(400).json({ message: "version is required" });
+  const revision = await ChapterRevision.findOne({ _id: req.params.revisionId, chapter: req.params.chapterId, book: book._id }).lean();
+  if (!revision) return res.status(404).json({ message: "Revision not found" });
+  const current = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).lean();
+  if (!current) return res.status(404).json({ message: "Chapter not found" });
+  if (current.version !== version) return res.status(409).json({ message: "This chapter was changed somewhere else", chapter: current });
+  await revisions.snapshot(current, { force: true, reason: "restore" });
+  const restored = await Chapter.findOneAndUpdate(
+    { _id: current._id, version },
+    { $set: { title: revision.title, content: revision.content, wordCount: revision.wordCount }, $inc: { version: 1 } },
+    { new: true }
+  ).lean();
+  if (!restored) return res.status(409).json({ message: "This chapter was changed somewhere else", chapter: await Chapter.findById(current._id).lean() });
+  await dropBookCache(book._id);
+  res.status(200).json(restored);
+});
+
 module.exports = {
+  listChapterRevisions,
+  getChapterRevision,
+  restoreChapterRevision,
   listChapters,
   getChapter,
   createChapter,
