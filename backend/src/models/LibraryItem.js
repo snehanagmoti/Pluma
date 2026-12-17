@@ -24,5 +24,7 @@ const LibraryItemSchema = new mongoose.Schema({
 LibraryItemSchema.index({ user: 1, canonicalId: 1 }, { unique: true });
 // Covers "most recent savers of a book" for the collaborative recommender.
 LibraryItemSchema.index({ canonicalId: 1, createdAt: -1, user: 1 });
+// Each reader's shelf, newest first: library pages and the recommender trainer.
+LibraryItemSchema.index({ user: 1, createdAt: -1 });
 
 module.exports = mongoose.model("LibraryItem", LibraryItemSchema);

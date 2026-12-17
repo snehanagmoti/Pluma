@@ -14,7 +14,10 @@
     "migrate": "node scripts/migrate.js",
     "db:indexes": "node scripts/ensureIndexes.js",
     "release": "npm run migrate && npm run db:indexes",
-    "worker": "node src/worker.js"
+    "worker": "node src/worker.js",
+    "rec:train": "node scripts/trainRecommender.js",
+    "rec:eval": "node scripts/evalRecommender.js",
+    "rec:report": "node scripts/recReport.js"
   },
   "keywords": [],
   "author": "",

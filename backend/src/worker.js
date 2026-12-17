@@ -11,9 +11,10 @@ const jobs = require("./jobs/queue");
 
 const run = async () => {
   const config = loadEnv();
-  if (!process.env.REDIS_URL) throw new Error("The standalone worker needs REDIS_URL (jobs run in-process without Redis)");
+  if (!process.env.REDIS_URL && !process.env.JOBS_REDIS_URL) throw new Error("The standalone worker needs REDIS_URL or JOBS_REDIS_URL (jobs run in-process without Redis)");
   await connectDB(config.MONGO_URI);
   jobs.startWorker();
+  await jobs.scheduleRecurring();
   const stop = async signal => {
     logger.info({ signal }, "Worker shutting down");
     const force = setTimeout(() => process.exit(1), 30_000);

@@ -57,7 +57,15 @@ const purgeUserData = async ({ userId }) => {
   return { books: books.length };
 };
 
+// Rebuilds the item-item recommender model from every reader's shelf.
+// Idempotent: each run replaces the model and removes stale rows.
+const trainRecommender = async () => {
+  const { trainItemNeighbors } = require("../services/recommender/itemSimilarity");
+  return trainItemNeighbors();
+};
+
 module.exports = {
   "notifications.fanout": fanOutNotifications,
   "users.purge": purgeUserData,
+  "recs.trainNeighbors": trainRecommender,
 };

@@ -165,7 +165,10 @@ const start = async () => {
   await realtime.attach(server, { allowedOrigins: resolveAllowedOrigins(config) });
   activity.start();
   // Process background jobs here unless a separate `npm run worker` does.
-  if (process.env.JOB_WORKER_INLINE !== "false") jobs.startWorker();
+  if (process.env.JOB_WORKER_INLINE !== "false") {
+    jobs.startWorker();
+    jobs.scheduleRecurring().catch(err => logger.warn({ err: err.message }, "Recurring jobs not scheduled"));
+  }
   // Keep-alive longer than typical load balancer idle timeouts (60s) to avoid 502s.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;

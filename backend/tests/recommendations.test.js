@@ -2,6 +2,10 @@ const request = require("supertest");
 const mongoose = require("mongoose");
 const { app } = require("../src/index");
 const Book = require("../src/models/Book");
+const User = require("../src/models/User");
+const LibraryItem = require("../src/models/LibraryItem");
+const Interaction = require("../src/models/Interaction");
+const { trainItemNeighbors } = require("../src/services/recommender/itemSimilarity");
 const createRateLimiter = require("../src/middleware/rateLimiter");
 const { resetCandidatePool } = require("../src/services/recommendationService");
 const recommendationCache = require("../src/services/recommendationCache");
@@ -56,7 +60,7 @@ describe("recommendations", () => {
     await request(app).post("/api/library").set(reader.auth).send({ bookId: String(books[1]._id) }).expect(201);
 
     const res = await request(app).get("/api/recommendations?limit=5").set(reader.auth).expect(200);
-    expect(res.body.strategy).toBe("hybrid-personalized-diverse");
+    expect(res.body.strategy).toBe("two-stage-personalized");
     expect(res.body.profile.topGenres).toContain("fantasy");
     const titles = res.body.books.map(b => b.title);
     expect(titles).not.toContain("Dragon One");
@@ -101,7 +105,7 @@ describe("recommendations", () => {
     expect(first.body.strategy).toBe("quality-trending-exploration");
     await request(app).post("/api/library").set(reader.auth).send({ bookId: String(books[0]._id) }).expect(201);
     const second = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
-    expect(second.body.strategy).toBe("hybrid-personalized-diverse");
+    expect(second.body.strategy).toBe("two-stage-personalized");
     expect(second.body.books.map(b => b.title)).not.toContain("A");
   });
 
@@ -119,12 +123,110 @@ describe("recommendations", () => {
       await request(app).post("/api/library").set(peer.auth).send({ bookId: String(books[1]._id) }).expect(201);
     }
     await request(app).post("/api/library").set(reader.auth).send({ bookId: String(books[0]._id) }).expect(201);
+    await trainItemNeighbors();
     const res = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
     const favourite = res.body.books.find(b => b.title === "Peer favourite");
     const unrelated = res.body.books.find(b => b.title === "Unrelated");
     expect(favourite.recommendation.signals.collaborative).toBe(1);
     expect(unrelated.recommendation.signals.collaborative).toBe(0);
     expect(favourite.recommendation.score).toBeGreaterThan(unrelated.recommendation.score);
+    expect(favourite.recommendation.reasons).toContain("Because you liked Shared");
+    expect(favourite.recommendation.sources).toContain("neighbors");
+  });
+
+  it("surfaces new books from followed authors, even outside the popular pool", async () => {
+    const author = await registerUser(app);
+    const reader = await registerUser(app);
+    await User.updateOne({ _id: reader.id }, { $push: { followings: author.id } });
+    await makeBooks(author.id, [{ title: "Fresh from a favourite", genres: ["essay"] }]);
+    const res = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
+    const book = res.body.books.find(b => b.title === "Fresh from a favourite");
+    expect(book.recommendation.sources).toContain("following");
+    expect(book.recommendation.reasons[0]).toBe("New from an author you follow");
+  });
+
+  it("tags every served list for impression logging, and accepts batched impressions", async () => {
+    const author = await registerUser(app);
+    const reader = await registerUser(app);
+    await makeBooks(author.id, [{ title: "One", genres: ["drama"] }, { title: "Two", genres: ["drama"] }]);
+    const res = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
+    expect(res.body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(["control", "treatment"]).toContain(res.body.variant);
+    const again = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
+    expect(again.body.variant).toBe(res.body.variant);
+    expect(again.body.requestId).not.toBe(res.body.requestId);
+
+    await request(app).post("/api/recommendations/impressions").set(reader.auth)
+      .send({ requestId: res.body.requestId, variant: res.body.variant, items: res.body.books.map(b => b.canonicalId) })
+      .expect(202);
+    const logged = await Interaction.find({ user: reader.id, event: "impression" }).lean();
+    expect(logged).toHaveLength(res.body.books.length);
+    expect(logged[0].context).toMatch(new RegExp(`^rec:${res.body.variant}:\\d+$`));
+    await request(app).post("/api/recommendations/impressions").set(reader.auth).send({ variant: "x", items: ["nope"] }).expect(400);
+  });
+});
+
+describe("cold start preferences", () => {
+  it("saves picked genres and uses them right away", async () => {
+    const author = await registerUser(app);
+    const reader = await registerUser(app);
+    await makeBooks(author.id, [{ title: "Space One", genres: ["sci-fi"] }, { title: "Love One", genres: ["romance"] }]);
+    await request(app).get("/api/recommendations").set(reader.auth).expect(200);
+    await request(app).put("/api/recommendations/preferences").set(reader.auth).send({ genres: Array(11).fill("x") }).expect(400);
+    const saved = await request(app).put("/api/recommendations/preferences").set(reader.auth).send({ genres: ["Sci-Fi", "sci-fi"] }).expect(200);
+    expect(saved.body.genres).toEqual(["sci-fi"]);
+    const res = await request(app).get("/api/recommendations").set(reader.auth).expect(200);
+    expect(res.body.profile.topGenres).toEqual(["sci-fi"]);
+    expect(res.body.books[0].title).toBe("Space One");
+  });
+});
+
+describe("recommender signals and model", () => {
+  const { buildAffinities, DISLIKE_THRESHOLD } = require("../src/services/recommender/signals");
+  const { variantFor } = require("../src/services/recommender/experiments");
+  const DAY = 86400000;
+
+  it("weights stronger signals higher, decays old ones, and marks dismissals as dislikes", () => {
+    const now = Date.now();
+    const scores = buildAffinities({
+      libraryItems: [{ canonicalId: "finished", status: "finished", updatedAt: new Date(now) }],
+      interactions: [
+        { canonicalId: "opened", event: "open", createdAt: new Date(now) },
+        { canonicalId: "old-open", event: "open", createdAt: new Date(now - 120 * DAY) },
+        { canonicalId: "dismissed", event: "dismiss", createdAt: new Date(now) },
+      ],
+    }, now);
+    expect(scores.get("finished")).toBeGreaterThan(scores.get("opened"));
+    expect(scores.get("old-open")).toBeCloseTo(scores.get("opened") / 4, 5);
+    expect(scores.get("dismissed")).toBeLessThanOrEqual(DISLIKE_THRESHOLD);
+  });
+
+  it("assigns each reader a stable variant", () => {
+    const ids = Array.from({ length: 400 }, () => String(new mongoose.Types.ObjectId()));
+    const first = ids.map(variantFor);
+    expect(ids.map(variantFor)).toEqual(first);
+    const treated = first.filter(v => v === "treatment").length;
+    expect(treated).toBeGreaterThan(140);
+    expect(treated).toBeLessThan(260);
+  });
+
+  it("trains cosine item-item neighbours and drops books that lose their co-readers", async () => {
+    const ItemNeighbors = require("../src/models/ItemNeighbors");
+    const users = Array.from({ length: 4 }, () => new mongoose.Types.ObjectId());
+    const shelf = (user, ids) => LibraryItem.insertMany(ids.map(canonicalId => ({ user, canonicalId, source: "pluma" })));
+    await shelf(users[0], ["pluma:a", "pluma:b", "pluma:c"]);
+    await shelf(users[1], ["pluma:a", "pluma:b"]);
+    await shelf(users[2], ["pluma:a", "pluma:c"]);
+    await shelf(users[3], ["pluma:b", "pluma:c"]);
+    const stats = await trainItemNeighbors();
+    expect(stats.readers).toBe(4);
+    const a = await ItemNeighbors.findById("pluma:a").lean();
+    expect(a.savers).toBe(3);
+    expect(a.neighbors.map(n => n.id).sort()).toEqual(["pluma:b", "pluma:c"]);
+
+    await LibraryItem.deleteMany({ user: { $in: users.slice(1) } });
+    await trainItemNeighbors();
+    expect(await ItemNeighbors.countDocuments()).toBe(0); // one reader is below the co-reader minimum
   });
 });
 
