@@ -71,7 +71,9 @@ const createServer = (httpServer, { allowedOrigins = [] } = {}) => {
     },
     pingInterval: 25_000,
     pingTimeout: 20_000,
-    maxHttpBufferSize: 16 * 1024,
+    // Live co-writing sends Yjs updates (a whole chapter when someone joins);
+    // collab.js caps each message type well below this.
+    maxHttpBufferSize: 1024 * 1024,
     connectionStateRecovery: { maxDisconnectionDuration: 2 * 60_000 },
   });
 
@@ -98,6 +100,8 @@ const createServer = (httpServer, { allowedOrigins = [] } = {}) => {
       timer.unref?.();
       socket.on("disconnect", () => clearTimeout(timer));
     }
+
+    require("./collab").register(server, socket);
 
     socket.on("typing", async payload => {
       const conversationId = String(payload?.conversationId || "");

@@ -22,15 +22,15 @@ const dropBookCache = async bookId => {
 };
 
 // Loads the book with only the fields needed for access checks.
-const loadBook = bookId => Book.findById(bookId).select("userId privacy status chapterCount").lean();
-const { canRead: canReadBook, isBetaReader } = require("../services/bookAccess");
+const loadBook = bookId => Book.findById(bookId).select("userId coAuthors privacy status chapterCount").lean();
+const { canRead: canReadBook, canEdit, isBetaReader } = require("../services/bookAccess");
 const canRead = (book, user) => canReadBook(book, user.id);
 
 const withOwnedBook = handler => async (req, res) => {
   try {
     const book = await loadBook(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
-    if (book.userId !== req.user.id) return res.status(403).json({ message: "You can only edit your own books" });
+    if (!canEdit(book, req.user.id)) return res.status(403).json({ message: "You can only edit your own books" });
     return await handler(req, res, book);
   } catch (err) {
     logger.error({ err }, "Chapter write failed");
@@ -53,8 +53,8 @@ const listChapters = async (req, res) => {
     if (!book) return res.status(404).json({ message: "Book not found" });
     if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
     const wantsContent = ["1", "true"].includes(String(req.query.content));
-    if (wantsContent && book.userId !== req.user.id) return res.status(403).json({ message: "Only the author can load every chapter at once" });
-    const fullManuscript = book.userId === req.user.id || await isBetaReader(book._id, req.user.id);
+    if (wantsContent && !canEdit(book, req.user.id)) return res.status(403).json({ message: "Only the authors can load every chapter at once" });
+    const fullManuscript = canEdit(book, req.user.id) || await isBetaReader(book._id, req.user.id);
     const chapters = wantsContent ? await getFullChapters(book._id) : await getOutline(book._id, { includeScheduled: fullManuscript });
     res.status(200).json({ chapters });
   } catch (err) {
@@ -71,7 +71,7 @@ const getChapter = async (req, res) => {
     if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
     const chapter = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).lean();
     const scheduled = chapter?.releaseAt && chapter.releaseAt > new Date();
-    const hidden = scheduled && book.userId !== req.user.id && !(await isBetaReader(book._id, req.user.id));
+    const hidden = scheduled && !canEdit(book, req.user.id) && !(await isBetaReader(book._id, req.user.id));
     if (!chapter || hidden) return res.status(404).json({ message: "Chapter not found" });
     res.set("Cache-Control", "private, max-age=0, must-revalidate");
     res.status(200).json(chapter);
@@ -86,11 +86,11 @@ const getChapter = async (req, res) => {
 const getChapterRecap = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.chapterId)) return res.status(400).json({ message: "Invalid chapter" });
-    const book = await Book.findById(req.params.id).select("title userId privacy aiRecaps").lean();
+    const book = await Book.findById(req.params.id).select("title userId coAuthors privacy aiRecaps").lean();
     if (!book) return res.status(404).json({ message: "Book not found" });
     if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
     const chapter = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).select("order releaseAt").lean();
-    const hidden = chapter?.releaseAt && chapter.releaseAt > new Date() && book.userId !== req.user.id && !(await isBetaReader(book._id, req.user.id));
+    const hidden = chapter?.releaseAt && chapter.releaseAt > new Date() && !canEdit(book, req.user.id) && !(await isBetaReader(book._id, req.user.id));
     if (!chapter || hidden) return res.status(404).json({ message: "Chapter not found" });
     const { getRecap } = require("../services/recapService");
     const recap = await getRecap(book, chapter);

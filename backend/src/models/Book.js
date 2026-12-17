@@ -74,6 +74,9 @@ const BookSchema = new mongoose.Schema(
     },
     // Readers' "Previously on…" recaps use the author's AI key when on.
     aiRecaps: { type: Boolean, default: false },
+    // Co-authors can edit chapters (including live, together) but can't
+    // delete the book or change who can see it. User ids, like userId.
+    coAuthors: { type: [String], default: [] },
     privacy: {
       type: String,
       enum: ["public", "private"],
@@ -206,6 +209,7 @@ const BookSchema = new mongoose.Schema(
 
 BookSchema.index({ title: "text", desc: "text", genres: "text" });
 BookSchema.index({ privacy: 1, status: 1, createdAt: -1 });
+BookSchema.index({ coAuthors: 1 }, { partialFilterExpression: { "coAuthors.0": { $exists: true } } });
 BookSchema.index({ userId: 1, updatedAt: -1 });
 BookSchema.index({ views: -1, addedByCount: -1, createdAt: -1 });
 // Public listings filter on { privacy: "public", status: "published" } (legacy

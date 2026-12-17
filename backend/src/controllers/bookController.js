@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 const redisClient = require("../config/redis");
 const { emitEvent } = require("../config/kafka");
 const { createNotification } = require("../utils/notifications");
-const { isBetaReader } = require("../services/bookAccess");
+const { isBetaReader, canEdit } = require("../services/bookAccess");
 const Interaction = require("../models/Interaction");
 const Chapter = require("../models/Chapter");
 const activity = require("../services/activityBuffer");
@@ -89,8 +89,8 @@ const createBook = async (req, res) => {
 // GET CURRENT USER'S BOOKS (includes private projects)
 const getMyBooks = async (req, res) => {
   try {
-    const books = await Book.find({ userId: req.user.id })
-      .select("title desc genres cover privacy status chapterCount updatedAt planningBoard")
+    const books = await Book.find({ $or: [{ userId: req.user.id }, { coAuthors: req.user.id }] })
+      .select("title desc genres cover privacy status chapterCount updatedAt planningBoard userId authorName coAuthors")
       .sort({ updatedAt: -1 })
       .lean();
     res.status(200).json(books);
@@ -228,7 +228,7 @@ const getBook = async (req, res) => {
       // The cached copy is the readers' view (released chapters only); the
       // author always gets a fresh copy that includes scheduled chapters.
       // Private books (seen only by beta readers) are never cached.
-      if (cachedBook && cachedBook.userId !== req.user.id && cachedBook.privacy === "public") {
+      if (cachedBook && !canEdit(cachedBook, req.user.id) && cachedBook.privacy === "public") {
         // Increment views in background, but return fast
         activity.recordView(req.params.id);
         activity.recordInteraction({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" });
@@ -241,15 +241,16 @@ const getBook = async (req, res) => {
     const book = await Book.findById(req.params.id).select("-chapters").lean();
     if (!book) return res.status(404).json({ message: "Book not found" });
     const isAuthor = book.userId === req.user.id;
-    const isBeta = !isAuthor && await isBetaReader(book._id, req.user.id);
-    if (book.privacy === "private" && !isAuthor && !isBeta) {
+    const isCoAuthor = !isAuthor && canEdit(book, req.user.id);
+    const isBeta = !isAuthor && !isCoAuthor && await isBetaReader(book._id, req.user.id);
+    if (book.privacy === "private" && !isAuthor && !isCoAuthor && !isBeta) {
       return res.status(403).json({ message: "This book is private" });
     }
 
     // The book response carries the chapter outline only; chapter text is
     // fetched one chapter at a time from /books/:id/chapters/:chapterId.
     // Authors and beta readers see the whole manuscript, scheduled chapters too.
-    book.chapters = await getOutline(book._id, { includeScheduled: isAuthor || isBeta });
+    book.chapters = await getOutline(book._id, { includeScheduled: isAuthor || isCoAuthor || isBeta });
 
     // Increment views
     activity.recordView(req.params.id);
@@ -258,9 +259,9 @@ const getBook = async (req, res) => {
     // Emit Kafka Event
     emitEvent("book.viewed", { bookId: book._id, userId: req.user ? req.user.id : null });
 
-    if (!isAuthor && !isBeta && book.privacy === "public") cacheSet(cacheKey, book);
+    if (!isAuthor && !isCoAuthor && !isBeta && book.privacy === "public") cacheSet(cacheKey, book);
 
-    book.viewerRole = isAuthor ? "author" : isBeta ? "beta" : "reader";
+    book.viewerRole = isAuthor ? "author" : isCoAuthor ? "coauthor" : isBeta ? "beta" : "reader";
     res.status(200).json(book);
   } catch (err) {
     res.status(500).json({ message: "Failed to fetch book" });
@@ -272,11 +273,13 @@ const updateBook = async (req, res) => {
   try {
     const book = await Book.findById(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
-    if (book.userId !== req.user.id) {
+    if (!canEdit(book, req.user.id)) {
       return res.status(403).json({ message: "You can only edit your own books" });
     }
 
     const update = safeBookPayload(req.body);
+    // Co-authors edit the story; who can see it stays the author's call.
+    if (book.userId !== req.user.id) for (const field of ["privacy", "status", "aiRecaps"]) delete update[field];
     if (update.status === "published") {
       update.privacy = update.privacy || "public";
       if (!book.publishedAt) update.publishedAt = new Date();

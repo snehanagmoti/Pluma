@@ -49,6 +49,11 @@ router.get("/:id/canvas", verifyToken, getStoryCanvas);
 router.put("/:id/canvas", verifyToken, updateStoryCanvas);
 // Chapters (one document each; see models/Chapter.js)
 router.get("/:id/analytics", verifyToken, getBookAnalytics);
+const coAuthors = require("../controllers/coAuthorController");
+router.get("/:id/coauthors", verifyToken, coAuthors.listCoAuthors);
+router.post("/:id/coauthors", verifyToken, createRateLimiter(20, 60, { name: "coauthor-add" }), coAuthors.addCoAuthor);
+router.delete("/:id/coauthors/:userId", verifyToken, coAuthors.removeCoAuthor);
+
 const beta = require("../controllers/betaController");
 const betaFeedbackLimit = createRateLimiter(30, 60, { name: "beta-feedback" });
 router.get("/:id/beta/readers", verifyToken, beta.listReaders);
