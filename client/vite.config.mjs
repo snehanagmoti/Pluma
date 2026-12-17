@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      "/api": { target: process.env.VITE_DEV_API_TARGET || "http://localhost:5000", changeOrigin: false },
+      "/api": { target: process.env.VITE_DEV_API_TARGET || "http://localhost:5000", changeOrigin: false, ws: true },
     },
   },
   build: {

@@ -2,6 +2,7 @@
 const router = require("express").Router();
 const { verifyToken } = require("../middleware/auth");
 const createRateLimiter = require("../middleware/rateLimiter");
+const { hydrateStoryContext } = require("../middleware/storyContext");
 const {
   // Existing endpoints
   writeAssist,
@@ -32,14 +33,14 @@ const {
   updateAiSettings,
   getAiSettings,
   testAiSettings,
-} = require("../controllers/aiController");
+} = require("../controllers/ai");
 
 // Resolve the user before applying the per-user AI budget.
 router.use(verifyToken, createRateLimiter(20, 60), (req, res, next) => {
   const payloadSize = Buffer.byteLength(JSON.stringify(req.body || {}), "utf8");
   if (payloadSize > 160000) return res.status(413).json({ message: "AI context is too large. Save a shorter excerpt or chapter selection." });
   next();
-});
+}, hydrateStoryContext);
 // --- Existing routes (unchanged) ---
 router.post("/write-assist", writeAssist);
 router.post("/translate", translate);

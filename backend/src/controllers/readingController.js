@@ -12,9 +12,9 @@ const getProgress = async (req, res) => {
 
 const saveProgress = async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.bookId)) return res.status(400).json({ message: "Invalid book" });
-  const book = await Book.findOne({ _id: req.params.bookId, $or: [{ privacy: "public" }, { userId: req.user.id }] }).select("chapters genres pages").lean();
+  const book = await Book.findOne({ _id: req.params.bookId, $or: [{ privacy: "public" }, { userId: req.user.id }] }).select("chapterCount genres pages").lean();
   if (!book) return res.status(404).json({ message: "Book not found" });
-  const maxChapter = Math.max(0, (book.chapters?.length || 1) - 1);
+  const maxChapter = Math.max(0, (book.chapterCount || 1) - 1);
   const chapterIndex = Math.min(maxChapter, Math.max(0, Number(req.body.chapterIndex) || 0));
   const scrollPercent = Math.min(100, Math.max(0, Number(req.body.scrollPercent) || 0));
   const completed = Boolean(req.body.completed || (chapterIndex === maxChapter && scrollPercent >= 95));

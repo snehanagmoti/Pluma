@@ -10,6 +10,7 @@ import { FaHeart, FaRegHeart, FaBookmark, FaRegBookmark, FaStar, FaChevronLeft, 
 import { MdTranslate } from "react-icons/md";
 import { HiMinus, HiPlus } from "react-icons/hi";
 import SafeRichText from "../../components/safeRichText/SafeRichText";
+import useChapterText from "../../hooks/useChapterText";
 
 export default function Single() {
   const { bookId } = useParams();
@@ -63,7 +64,7 @@ export default function Single() {
     if (!commentText.trim()) return;
     try {
       const res = await API.post(`/books/${bookId}/comment`, { text: commentText });
-      setBook(res.data);
+      setBook(prev => ({ ...res.data, chapters: prev?.chapters || [] }));
       setCommentText("");
     } catch (err) {
       console.error("Failed to add comment:", err);
@@ -103,6 +104,7 @@ export default function Single() {
   };
 
   const currentChapter = book?.chapters?.[activeChapter];
+  const chapterText = useChapterText(bookId, book?.chapters, activeChapter);
 
   if (loading) {
     return (
@@ -214,7 +216,7 @@ export default function Single() {
           </div>
 
           {/* Voice Reader */}
-          {currentChapter && <VoiceReader text={currentChapter.content} />}
+          {currentChapter && chapterText.content && <VoiceReader text={chapterText.content} />}
 
           {/* Chapter Navigation */}
           {book.chapters?.length > 0 && (
@@ -238,7 +240,11 @@ export default function Single() {
             {currentChapter ? (
               <>
                 <h2 className="chapterTitle">{currentChapter.title || `Chapter ${activeChapter + 1}`}</h2>
-                  <SafeRichText html={currentChapter.content} className="chapterText" />
+                  {chapterText.loading
+                    ? <p className="chapterText">Loading chapter…</p>
+                    : chapterText.error
+                      ? <p className="chapterText">{chapterText.error}</p>
+                      : <SafeRichText html={chapterText.content} className="chapterText" />}
               </>
             ) : (
               <div className="noChapters">

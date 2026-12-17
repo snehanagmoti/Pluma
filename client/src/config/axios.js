@@ -59,6 +59,7 @@ export const logout = async ({ everywhere = false } = {}) => {
     // Signing out locally must work even if the network call fails.
   }
   clearSession();
+  window.dispatchEvent(new Event("pluma:logout"));
 };
 
 export default API;

@@ -2,6 +2,7 @@
 const router = require("express").Router();
 const { validateObjectIdParam } = require("../middleware/validateObjectId");
 router.param("id", validateObjectIdParam);
+router.param("chapterId", validateObjectIdParam);
 const { verifyToken } = require("../middleware/auth");
 const {
   createBook,
@@ -17,6 +18,15 @@ const {
   getStoryCanvas,
   updateStoryCanvas,
 } = require("../controllers/bookController");
+const {
+  listChapters,
+  getChapter,
+  createChapter,
+  updateChapter,
+  deleteChapter,
+  reorderChapters,
+  replaceChapters,
+} = require("../controllers/chapterController");
 
 // Public
 router.get("/all", verifyToken, getAllBooks);
@@ -28,6 +38,15 @@ router.get("/:id/planning", verifyToken, getPlanningBoard);
 router.put("/:id/planning", verifyToken, updatePlanningBoard);
 router.get("/:id/canvas", verifyToken, getStoryCanvas);
 router.put("/:id/canvas", verifyToken, updateStoryCanvas);
+// Chapters (one document each; see models/Chapter.js)
+router.get("/:id/chapters", verifyToken, listChapters);
+router.post("/:id/chapters", verifyToken, createChapter);
+router.put("/:id/chapters", verifyToken, replaceChapters);
+router.put("/:id/chapters/order", verifyToken, reorderChapters);
+router.get("/:id/chapters/:chapterId", verifyToken, getChapter);
+router.patch("/:id/chapters/:chapterId", verifyToken, updateChapter);
+router.delete("/:id/chapters/:chapterId", verifyToken, deleteChapter);
+
 router.get("/:id", verifyToken, getBook);
 router.put("/:id", verifyToken, updateBook);
 router.delete("/:id", verifyToken, deleteBook);

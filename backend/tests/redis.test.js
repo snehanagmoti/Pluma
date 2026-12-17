@@ -10,6 +10,9 @@ describeIfRedis("with Redis", () => {
   let redis;
   let createRateLimiter;
   let cache;
+  let realtime;
+  let jobs;
+  let jobHandlers;
 
   beforeAll(async () => {
     process.env.REDIS_URL = REDIS_URL;
@@ -17,6 +20,9 @@ describeIfRedis("with Redis", () => {
       redis = require("../src/config/redis");
       createRateLimiter = require("../src/middleware/rateLimiter");
       cache = require("../src/services/recommendationCache");
+      realtime = require("../src/realtime");
+      jobs = require("../src/jobs/queue");
+      jobHandlers = require("../src/jobs/handlers");
     });
     for (let i = 0; i < 50 && redis.status !== "ready"; i += 1) await new Promise(r => setTimeout(r, 100));
     expect(redis.status).toBe("ready");
@@ -25,6 +31,7 @@ describeIfRedis("with Redis", () => {
 
   afterAll(async () => {
     delete process.env.REDIS_URL;
+    if (jobs) await jobs.close();
     if (redis) await redis.quit();
   });
 
@@ -47,5 +54,45 @@ describeIfRedis("with Redis", () => {
     expect(await redis.ttl("recs:user-1")).toBeGreaterThan(0);
     await cache.invalidate("user-1");
     expect(await cache.get("user-1", "personalized:24")).toBeNull();
+  });
+
+  it("delivers a realtime event emitted on one instance to a socket on another", async () => {
+    const http = require("http");
+    const jwt = require("jsonwebtoken");
+    const { io: connect } = require("socket.io-client");
+    const servers = [http.createServer(), http.createServer()];
+    await Promise.all(servers.map(server => new Promise(resolve => server.listen(0, resolve))));
+    const [ioA, ioB] = servers.map(server => realtime.createServer(server));
+    const clients = [...await realtime.connectRedisAdapter(ioA), ...await realtime.connectRedisAdapter(ioB)];
+    expect(clients).toHaveLength(4);
+    const token = jwt.sign({ id: "redis-user" }, process.env.JWT_SECRET, { expiresIn: "5m" });
+    const socket = connect(`http://127.0.0.1:${servers[1].address().port}`, { path: "/api/socket.io", transports: ["websocket"], auth: { token }, reconnection: false });
+    try {
+      await new Promise((resolve, reject) => { socket.on("connect", resolve); socket.on("connect_error", reject); });
+      const received = new Promise(resolve => socket.once("notification:new", resolve));
+      await new Promise(resolve => setTimeout(resolve, 200)); // let the subscription settle
+      ioA.to("user:redis-user").emit("notification:new", { text: "from instance A" });
+      expect(await received).toEqual({ text: "from instance A" });
+    } finally {
+      socket.disconnect();
+      await Promise.all([ioA, ioB].map(io => new Promise(resolve => io.close(() => resolve()))));
+      await Promise.all(clients.map(client => client.quit().catch(() => undefined)));
+      await Promise.all(servers.map(server => new Promise(resolve => server.close(() => resolve()))));
+    }
+  });
+
+  it("runs queued jobs durably through BullMQ with retries", async () => {
+    const seen = [];
+    jobHandlers["test.flaky"] = async data => {
+      seen.push(data.n);
+      if (seen.length === 1) throw new Error("first attempt fails");
+      return data.n;
+    };
+    const accepted = await jobs.enqueue("test.flaky", { n: 7 }, { backoff: { type: "fixed", delay: 50 } });
+    expect(accepted.durable).toBe(true);
+    jobs.startWorker({ concurrency: 1 });
+    for (let i = 0; i < 100 && seen.length < 2; i += 1) await new Promise(r => setTimeout(r, 100));
+    expect(seen).toEqual([7, 7]);
+    delete jobHandlers["test.flaky"];
   });
 });

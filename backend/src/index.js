@@ -15,6 +15,12 @@ const redisClient = require("./config/redis");
 const createRateLimiter = require("./middleware/rateLimiter");
 const { optionalAuth } = require("./middleware/auth");
 const { createCsrfGuard } = require("./middleware/csrf");
+const { resolveAllowedOrigins, isAllowedOrigin } = require("./config/origins");
+const realtime = require("./realtime");
+const jobs = require("./jobs/queue");
+const activity = require("./services/activityBuffer");
+const { httpMetrics, metricsHandler } = require("./observability/metrics");
+require("./observability/gauges");
 
 const bookRoute = require("./routes/books");
 const userRoute = require("./routes/users");
@@ -70,6 +76,7 @@ const createApp = (config = loadEnv()) => {
   // in front of us; otherwise clients could spoof their IP.
   app.set("trust proxy", config.TRUST_PROXY);
 
+  app.use(httpMetrics());
   app.use(pinoHttp({
     logger,
     genReqId(req, res) {
@@ -79,25 +86,16 @@ const createApp = (config = loadEnv()) => {
       return id;
     },
     customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
-    autoLogging: { ignore: req => req.url.startsWith("/health") },
+    autoLogging: { ignore: req => req.url.startsWith("/health") || req.url === "/metrics" },
     serializers: { req: req => ({ id: req.id, method: req.method, url: req.url }), res: res => ({ statusCode: res.statusCode }) },
   }));
 
-  const allowedOrigins = [config.CLIENT_URLS || config.CLIENT_URL || "http://localhost:3000", process.env.PUBLIC_URL, process.env.RENDER_EXTERNAL_URL]
-    .filter(Boolean)
-    .join(",")
-    .split(",")
-    .map(value => value.trim().replace(/\/$/, ""))
-    .filter(Boolean);
   // Same-origin requests (the API serving the client) are always allowed;
   // other origins must be listed in CLIENT_URLS.
-  const isAllowedOrigin = (origin, req) => {
-    const normalized = origin.replace(/\/$/, "");
-    return allowedOrigins.includes(normalized) || normalized === `${req.protocol}://${req.get("host")}`;
-  };
+  const allowedOrigins = resolveAllowedOrigins(config);
   app.use("/api", cors((req, callback) => {
     const origin = req.get("Origin");
-    if (!origin || isAllowedOrigin(origin, req)) return callback(null, { origin: Boolean(origin), credentials: true });
+    if (!origin || isAllowedOrigin(allowedOrigins, origin, `${req.protocol}://${req.get("host")}`)) return callback(null, { origin: Boolean(origin), credentials: true });
     const error = new Error("Origin is not allowed");
     error.status = 403;
     return callback(error);
@@ -131,6 +129,7 @@ const createApp = (config = loadEnv()) => {
   app.use("/api/recommendations", recommendationRoute);
 
   app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
+  app.get("/metrics", metricsHandler(config));
   app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
   app.get("/health/ready", (req, res) => {
     const databaseReady = mongoose.connection.readyState === 1;
@@ -163,6 +162,10 @@ const start = async () => {
   const config = loadEnv();
   await connectDB(config.MONGO_URI);
   server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "Pluma API listening"));
+  await realtime.attach(server, { allowedOrigins: resolveAllowedOrigins(config) });
+  activity.start();
+  // Process background jobs here unless a separate `npm run worker` does.
+  if (process.env.JOB_WORKER_INLINE !== "false") jobs.startWorker();
   // Keep-alive longer than typical load balancer idle timeouts (60s) to avoid 502s.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
@@ -170,7 +173,10 @@ const start = async () => {
 };
 
 const shutdown = async () => {
+  await realtime.close();
   if (server) await new Promise(resolve => server.close(resolve));
+  await activity.stop();
+  await jobs.close();
   if (redisClient.status === "ready") await redisClient.quit().catch(() => undefined);
   await mongoose.connection.close().catch(() => undefined);
 };

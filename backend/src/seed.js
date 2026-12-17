@@ -1,5 +1,6 @@
 // backend/src/seed.js — Populate database with 1500 realistic books & 50 authors
 const mongoose = require("mongoose");
+const { splitEmbeddedChapters } = require("./services/chapterService");
 require("dotenv").config();
 
 const { assertSafeTarget } = require("../scripts/assertSafeTarget");
@@ -202,6 +203,8 @@ async function seed() {
   
   console.log("Cleaning old seed data...");
   await Book.deleteMany({ userId: { $nin: realIds } });
+  const keptBooks = await Book.find({}).select("_id").lean();
+  await mongoose.connection.db.collection("chapters").deleteMany({ book: { $nin: keptBooks.map(b => b._id) } });
   await User.deleteMany({ email: { $nin: realEmails } });
   console.log("Done!\n");
 
@@ -271,6 +274,9 @@ async function seed() {
     console.log(`  Progress: ${total}/1500 (${Math.round(total/15)}%)`);
   }
   console.log(`Created ${total} books!\n`);
+  // Books were written with embedded chapters; move them into the chapters collection.
+  const split = await splitEmbeddedChapters(mongoose.connection.db);
+  console.log(`Stored ${split.chapters} chapters.\n`);
 
   // Populate libraries
   console.log("Populating libraries...");
