@@ -21,6 +21,7 @@ const {
   updateStoryCanvas,
   getBookAnalytics,
   exportEpub,
+  exportPdf,
 } = require("../controllers/bookController");
 const {
   listChapters,
@@ -47,7 +48,9 @@ router.get("/:id/canvas", verifyToken, getStoryCanvas);
 router.put("/:id/canvas", verifyToken, updateStoryCanvas);
 // Chapters (one document each; see models/Chapter.js)
 router.get("/:id/analytics", verifyToken, getBookAnalytics);
-router.get("/:id/export.epub", verifyToken, createRateLimiter(10, 60, { name: "book-export" }), exportEpub);
+const exportLimit = createRateLimiter(10, 60, { name: "book-export" });
+router.get("/:id/export.epub", verifyToken, exportLimit, exportEpub);
+router.get("/:id/export.pdf", verifyToken, exportLimit, exportPdf);
 router.get("/:id/chapters", verifyToken, listChapters);
 router.post("/:id/chapters", verifyToken, createChapter);
 router.put("/:id/chapters", verifyToken, replaceChapters);

@@ -60,4 +60,4 @@ const toXhtml = html => {
   return out.join("");
 };
 
-module.exports = { toXhtml, escapeXml };
+module.exports = { toXhtml, escapeXml, decode };

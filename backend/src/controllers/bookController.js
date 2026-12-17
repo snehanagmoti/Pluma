@@ -398,32 +398,40 @@ const getBookAnalytics = async (req, res) => {
   }
 };
 
-// GET /books/:id/export.epub (author only): the whole manuscript, including
-// scheduled chapters, streamed as an EPUB 3 file.
-const exportEpub = async (req, res) => {
+// GET /books/:id/export.epub and /export.pdf (author only): the whole
+// manuscript, including scheduled chapters, streamed as it is generated.
+const EXPORT_FORMATS = {
+  epub: { type: "application/epub+zip", write: (...args) => require("../services/export/epub").writeEpub(...args) },
+  pdf: { type: "application/pdf", write: (...args) => require("../services/export/pdf").writePdf(...args) },
+};
+const exportBook = format => async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book" });
   const book = await Book.findById(req.params.id).select("title desc authorName userId language").lean();
   if (!book) return res.status(404).json({ message: "Book not found" });
   if (book.userId !== req.user.id) return res.status(403).json({ message: "Only the author can export this book" });
-  const { writeEpub, fileName } = require("../services/export/epub");
+  const { fileName } = require("../services/export/epub");
+  const { type, write } = EXPORT_FORMATS[format];
   const name = fileName(book.title, "book");
   res.set({
-    "Content-Type": "application/epub+zip",
-    "Content-Disposition": `attachment; filename="${name}.epub"; filename*=UTF-8''${encodeURIComponent(name)}.epub`,
+    "Content-Type": type,
+    "Content-Disposition": `attachment; filename="${name}.${format}"; filename*=UTF-8''${encodeURIComponent(name)}.${format}`,
     "Cache-Control": "private, no-store",
   });
   try {
-    await writeEpub(book, res);
+    await write(book, res);
   } catch (err) {
     // Headers are already sent; all we can do is cut the download short.
-    logger.error({ err, bookId: req.params.id }, "EPUB export failed");
+    logger.error({ err, bookId: req.params.id, format }, "Book export failed");
     res.destroy(err);
   }
 };
+const exportEpub = exportBook("epub");
+const exportPdf = exportBook("pdf");
 
 module.exports = {
   getBookAnalytics,
   exportEpub,
+  exportPdf,
   createBook,
   getAllBooks,
   getMyBooks,
