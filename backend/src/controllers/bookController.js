@@ -21,7 +21,12 @@ const cacheSet = (key, value) => {
 const EDITABLE_FIELDS = ["title", "desc", "genres", "cover", "privacy", "status", "storyContext", "relationshipMatrix", "year", "isbn", "pages", "language"];
 // Listing pages render cards; never ship chapter text, Story Bible, planning or
 // canvas data, or comment threads for a page of 24-48 books.
-const LIST_EXCLUDED_FIELDS = "-chapters -storyContext -planningBoard -storyCanvas -relationshipMatrix -comments";
+// What a book card needs (catalog listings).
+const LIST_PROJECTION = {
+  title: 1, authorName: 1, userId: 1, desc: { $substrCP: [{ $ifNull: ["$desc", ""] }, 0, 400] }, cover: 1, genres: 1,
+  rating: 1, ratingCount: 1, views: 1, addedByCount: 1, chapterCount: 1, status: 1, privacy: 1, createdAt: 1, updatedAt: 1,
+  likesCount: { $size: { $ifNull: ["$likes", []] } },
+};
 // Every public book has status "published" (legacy rows are backfilled by
 // scripts/migrations/001-backfill-book-status.js). Keeping this a pure
 // equality filter lets MongoDB answer listings straight from an index.
@@ -189,7 +194,16 @@ const getAllBooks = async (req, res) => {
     // Fetch one extra row to know whether another page exists. A full
     // countDocuments on every request costs O(catalog size) and was the main
     // bottleneck under load (10 req/s at 100k books).
-    const rows = await Book.find(filter).select(LIST_EXCLUDED_FIELDS).sort(sort).skip((page - 1) * limit).limit(limit + 1).lean();
+    // Listings carry a like count, not the likes array: a popular book's
+    // array holds thousands of user ids, and decoding those for every card
+    // was the slowest part of this route under load.
+    const rows = await Book.aggregate([
+      { $match: filter },
+      { $sort: sort },
+      { $skip: (page - 1) * limit },
+      { $limit: limit + 1 },
+      { $project: LIST_PROJECTION },
+    ]);
     const books = rows.slice(0, limit);
     res.setHeader("X-Page", page);
     res.setHeader("X-Has-More", rows.length > limit ? "true" : "false");
@@ -209,8 +223,10 @@ const getBook = async (req, res) => {
     const cacheKey = `book:${req.params.id}`;
     if (redisClient.status === "ready") {
       const cached = await redisClient.get(cacheKey);
-      if (cached) {
-        const cachedBook = JSON.parse(cached);
+      const cachedBook = cached ? JSON.parse(cached) : null;
+      // The cached copy is the readers' view (released chapters only); the
+      // author always gets a fresh copy that includes scheduled chapters.
+      if (cachedBook && cachedBook.userId !== req.user.id) {
         if (cachedBook.privacy === "private" && cachedBook.userId !== req.user.id) {
           return res.status(403).json({ message: "This book is private" });
         }
@@ -230,7 +246,8 @@ const getBook = async (req, res) => {
 
     // The book response carries the chapter outline only; chapter text is
     // fetched one chapter at a time from /books/:id/chapters/:chapterId.
-    if (book.privacy === "public" || book.userId === req.user.id) book.chapters = await getOutline(book._id);
+    const isAuthor = book.userId === req.user.id;
+    if (book.privacy === "public" || isAuthor) book.chapters = await getOutline(book._id, { includeScheduled: isAuthor });
 
     // Increment views
     activity.recordView(req.params.id);
@@ -239,7 +256,7 @@ const getBook = async (req, res) => {
     // Emit Kafka Event
     emitEvent("book.viewed", { bookId: book._id, userId: req.user ? req.user.id : null });
 
-    cacheSet(cacheKey, book);
+    if (!isAuthor) cacheSet(cacheKey, book);
 
     res.status(200).json(book);
   } catch (err) {
@@ -366,7 +383,47 @@ const addComment = async (req, res) => {
   }
 };
 
+// GET /books/:id/analytics (author only)
+const getBookAnalytics = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book" });
+    const book = await Book.findById(req.params.id).select("userId views likes").lean();
+    if (!book) return res.status(404).json({ message: "Book not found" });
+    if (book.userId !== req.user.id) return res.status(403).json({ message: "Only the author can see analytics" });
+    const { getBookAnalytics: compute } = require("../services/bookAnalytics");
+    res.status(200).json(await compute(book));
+  } catch (err) {
+    logger.error({ err }, "Book analytics failed");
+    res.status(500).json({ message: "Could not load analytics" });
+  }
+};
+
+// GET /books/:id/export.epub (author only): the whole manuscript, including
+// scheduled chapters, streamed as an EPUB 3 file.
+const exportEpub = async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid book" });
+  const book = await Book.findById(req.params.id).select("title desc authorName userId language").lean();
+  if (!book) return res.status(404).json({ message: "Book not found" });
+  if (book.userId !== req.user.id) return res.status(403).json({ message: "Only the author can export this book" });
+  const { writeEpub, fileName } = require("../services/export/epub");
+  const name = fileName(book.title, "book");
+  res.set({
+    "Content-Type": "application/epub+zip",
+    "Content-Disposition": `attachment; filename="${name}.epub"; filename*=UTF-8''${encodeURIComponent(name)}.epub`,
+    "Cache-Control": "private, no-store",
+  });
+  try {
+    await writeEpub(book, res);
+  } catch (err) {
+    // Headers are already sent; all we can do is cut the download short.
+    logger.error({ err, bookId: req.params.id }, "EPUB export failed");
+    res.destroy(err);
+  }
+};
+
 module.exports = {
+  getBookAnalytics,
+  exportEpub,
   createBook,
   getAllBooks,
   getMyBooks,

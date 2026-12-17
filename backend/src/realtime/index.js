@@ -13,7 +13,7 @@
 //   instance, and the client falls back to slow polling when disconnected).
 // - Sockets are disconnected when their access token expires; the client
 //   refreshes the session and reconnects.
-const jwt = require("jsonwebtoken");
+const { verifyAccessToken } = require("../services/sessionService");
 const { Server } = require("socket.io");
 const logger = require("../utils/logger");
 const redisClient = require("../config/redis");
@@ -79,7 +79,7 @@ const createServer = (httpServer, { allowedOrigins = [] } = {}) => {
     const token = readHandshakeToken(socket.handshake);
     if (!token || !process.env.JWT_SECRET) return next(new Error("unauthorized"));
     try {
-      socket.data.user = jwt.verify(token, process.env.JWT_SECRET);
+      socket.data.user = verifyAccessToken(token);
       return next();
     } catch {
       return next(new Error("unauthorized"));

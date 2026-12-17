@@ -64,8 +64,57 @@ const trainRecommender = async () => {
   return trainItemNeighbors();
 };
 
+// Serialized publishing: tells readers when a scheduled chapter goes live.
+// Runs every minute. Each chapter is claimed atomically (releasePending is
+// cleared by exactly one worker), so many instances never double-notify.
+const RELEASE_BATCH = 100;
+const RECIPIENT_BATCH = 5000;
+const releaseDueChapters = async () => {
+  const Chapter = require("../models/Chapter");
+  const Book = require("../models/Book");
+  const User = require("../models/User");
+  const LibraryItem = require("../models/LibraryItem");
+  const { createNotifications } = require("../utils/notifications");
+  const redisClient = require("../config/redis");
+  let released = 0;
+  for (; released < RELEASE_BATCH; released += 1) {
+    const chapter = await Chapter.findOneAndUpdate(
+      { releasePending: true, releaseAt: { $lte: new Date() } },
+      { $unset: { releasePending: 1 } },
+      { new: true, projection: { book: 1, title: 1 } }
+    ).lean();
+    if (!chapter) break;
+    const book = await Book.findById(chapter.book).select("title userId authorName privacy status").lean();
+    if (redisClient.status === "ready") await redisClient.del(`book:${chapter.book}`).catch(() => undefined);
+    if (!book || book.privacy !== "public" || book.status !== "published") continue;
+    // Followers of the author, plus readers who have the book on their shelf,
+    // streamed and queued in batches so a bestseller never builds one huge job.
+    const notify = recipients => createNotifications({
+      recipients,
+      actor: mongoose.isValidObjectId(book.userId) ? book.userId : null,
+      type: "new_chapter",
+      text: `New chapter of ${book.title}: ${chapter.title}`.slice(0, 240),
+      link: `/reader/${book._id}`,
+      entityId: book._id,
+    });
+    const author = mongoose.isValidObjectId(book.userId) ? await User.findById(book.userId).select("followers").lean() : null;
+    const seen = new Set((author?.followers || []).map(String));
+    if (seen.size) await notify([...seen]);
+    let batch = [];
+    for await (const item of LibraryItem.find({ canonicalId: `pluma:${book._id}` }).select("user").lean().cursor({ batchSize: 1000 })) {
+      const id = String(item.user);
+      if (seen.has(id)) continue;
+      batch.push(id);
+      if (batch.length >= RECIPIENT_BATCH) { await notify(batch); batch = []; }
+    }
+    if (batch.length) await notify(batch);
+  }
+  return { released };
+};
+
 module.exports = {
   "notifications.fanout": fanOutNotifications,
   "users.purge": purgeUserData,
   "recs.trainNeighbors": trainRecommender,
+  "chapters.releaseDue": releaseDueChapters,
 };

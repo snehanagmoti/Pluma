@@ -7,6 +7,7 @@
 // memory and flushed every few seconds as one bulkWrite, and interactions are
 // inserted in batches. A crash can lose at most one flush interval of view
 // counts, which is an acceptable trade for analytics-grade counters.
+const mongoose = require("mongoose");
 const logger = require("../utils/logger");
 
 const FLUSH_MS = Number(process.env.ACTIVITY_FLUSH_MS ?? 3000);
@@ -35,11 +36,26 @@ const flush = async () => {
       viewBatch.size
         ? Book.bulkWrite([...viewBatch].map(([id, count]) => ({ updateOne: { filter: { _id: id }, update: { $inc: { views: count } } } })), { ordered: false })
         : null,
-      interactionBatch.length ? Interaction.insertMany(interactionBatch, { ordered: false }) : null,
+      interactionBatch.length ? insertInChunks(Interaction, interactionBatch) : null,
     ]);
     for (const result of results) if (result.status === "rejected") logger.warn({ err: result.reason?.message }, "Activity flush failed; batch dropped");
   })().finally(() => { flushing = null; });
   return flushing;
+};
+
+// Raw inserts in chunks: these documents are built here (already cast and
+// complete), so Mongoose hydration and validation are skipped. Profiling under
+// 200 simulated readers showed a full insertMany of ~1,000 interactions
+// blocking the event loop for over 700 ms; chunks keep each block short.
+const CHUNK = 250;
+const insertInChunks = async (Model, docs) => {
+  for (let i = 0; i < docs.length; i += CHUNK) {
+    await Model.insertMany(docs.slice(i, i + CHUNK), { ordered: false, lean: true });
+  }
+};
+
+const toObjectId = value => {
+  return value instanceof mongoose.Types.ObjectId ? value : new mongoose.Types.ObjectId(String(value));
 };
 
 const recordView = bookId => {
@@ -60,7 +76,9 @@ const recordInteraction = doc => {
   }
   // Bounded memory: under a write outage, drop the oldest rather than grow.
   if (interactions.length >= MAX_PENDING_INTERACTIONS) interactions.shift();
-  interactions.push({ ...doc, createdAt: new Date(), updatedAt: new Date() });
+  const now = new Date();
+  // Schema defaults applied here, since the raw insert skips Mongoose.
+  interactions.push({ value: 1, dwellSeconds: 0, context: "", ...doc, user: toObjectId(doc.user), createdAt: now, updatedAt: now });
   if (interactions.length >= 1000) flush();
 };
 

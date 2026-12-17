@@ -200,3 +200,71 @@ describe("chapter version history", () => {
     expect(await ChapterRevision.countDocuments({ book: book._id })).toBe(0);
   });
 });
+
+describe("scheduled chapter releases", () => {
+  const handlers = require("../src/jobs/handlers");
+  const jobs = require("../src/jobs/queue");
+  const Notification = require("../src/models/Notification");
+  const User = require("../src/models/User");
+
+  it("hides a scheduled chapter from readers, then releases it and tells followers and savers once", async () => {
+    const author = await registerUser(app);
+    const follower = await registerUser(app);
+    const saver = await registerUser(app);
+    const book = await createBook(author, { privacy: "public", status: "published" });
+    await User.updateOne({ _id: author.id }, { $push: { followers: follower.id } });
+    await request(app).post("/api/library").set(saver.auth).send({ bookId: book._id }).expect(201);
+    const [, second] = book.chapters;
+    const base = `/api/books/${book._id}/chapters/${second._id}`;
+
+    const later = new Date(Date.now() + 3600_000).toISOString();
+    await request(app).patch(base).set(author.auth).send({ releaseAt: "not a date", version: 1 }).expect(400);
+    const scheduled = await request(app).patch(base).set(author.auth).send({ releaseAt: later, version: 1 }).expect(200);
+    expect(new Date(scheduled.body.releaseAt).toISOString()).toBe(later);
+
+    const readerView = await request(app).get(`/api/books/${book._id}`).set(follower.auth).expect(200);
+    expect(readerView.body.chapters.map(c => c.title)).toEqual(["One"]);
+    await request(app).get(base).set(follower.auth).expect(404);
+    const authorView = await request(app).get(`/api/books/${book._id}`).set(author.auth).expect(200);
+    expect(authorView.body.chapters.map(c => c.title)).toEqual(["One", "Two"]);
+
+    // Nothing is due yet.
+    expect((await handlers["chapters.releaseDue"]()).released).toBe(0);
+
+    await Chapter.updateOne({ _id: second._id }, { $set: { releaseAt: new Date(Date.now() - 1000) } });
+    expect((await handlers["chapters.releaseDue"]()).released).toBe(1);
+    expect((await handlers["chapters.releaseDue"]()).released).toBe(0);
+    await jobs.drainInline();
+    const notes = await Notification.find({ type: "new_chapter" }).lean();
+    expect(notes.map(n => String(n.recipient)).sort()).toEqual([follower.id, saver.id].sort());
+    expect(notes[0].text).toBe("New chapter of Serial: Two");
+    await request(app).get(base).set(follower.auth).expect(200);
+  });
+});
+
+describe("writer analytics", () => {
+  const ReadingProgress = require("../src/models/ReadingProgress");
+  const { clearAnalyticsCache } = require("../src/services/bookAnalytics");
+
+  it("reports reach and drop-off per chapter to the author only", async () => {
+    clearAnalyticsCache();
+    const author = await registerUser(app);
+    const reader = await registerUser(app);
+    const book = await createBook(author, {
+      privacy: "public",
+      status: "published",
+      chapters: [{ title: "A", content: "<p>a</p>" }, { title: "B", content: "<p>b</p>" }, { title: "C", content: "<p>c</p>" }],
+    });
+    const progress = (furthest, completed = false) => ({ user: new mongoose.Types.ObjectId(), book: book._id, chapterIndex: furthest, completed });
+    await ReadingProgress.insertMany([progress(0), progress(0), progress(1), progress(2, true)]);
+    await request(app).get(`/api/books/${book._id}`).set(reader.auth).expect(200); // one view
+
+    await request(app).get(`/api/books/${book._id}/analytics`).set(reader.auth).expect(403);
+    const res = await request(app).get(`/api/books/${book._id}/analytics`).set(author.auth).expect(200);
+    expect(res.body.totals).toMatchObject({ readers: 4, completed: 1, completionRate: 0.25 });
+    expect(res.body.chapters.map(c => c.reached)).toEqual([4, 2, 1]);
+    expect(res.body.chapters[0].dropOff).toBeCloseTo(0.5);
+    expect(res.body.daily).toHaveLength(30);
+    expect(res.body.daily.at(-1).views).toBe(1);
+  });
+});

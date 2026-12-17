@@ -16,12 +16,19 @@ const ChapterSchema = new mongoose.Schema(
     summary: { type: String, default: "", maxlength: 5000 }, // AI-generated summary used for RAG
     wordCount: { type: Number, default: 0, min: 0 },
     version: { type: Number, default: 1, min: 1 },
+    // Serialized publishing: hidden from readers until this time (null =
+    // visible now). releasePending is set while readers still need to be
+    // told; the release sweeper clears it when it sends notifications.
+    releaseAt: { type: Date, default: null },
+    releasePending: { type: Boolean },
   },
   { timestamps: true }
 );
 
 // Outline reads (book page, reader, editor) and deletes are all by book.
 ChapterSchema.index({ book: 1, order: 1 });
+// The release sweeper: scheduled chapters whose time has come.
+ChapterSchema.index({ releaseAt: 1 }, { partialFilterExpression: { releasePending: true } });
 
 ChapterSchema.statics.MAX_CHAPTER_CHARS = MAX_CHAPTER_CHARS;
 

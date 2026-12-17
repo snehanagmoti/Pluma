@@ -31,10 +31,24 @@ const cookieBase = () => ({
   domain: process.env.COOKIE_DOMAIN || undefined,
 });
 
+// The secret as a cached KeyObject: given a plain string, jsonwebtoken first
+// tries to parse it as a public key on every call, which showed up as ~3% of
+// CPU under load. Pinning HS256 also rules out algorithm-confusion tricks.
+let cachedKey = null;
+let cachedSecret = null;
+const jwtKey = () => {
+  if (cachedSecret !== process.env.JWT_SECRET) {
+    cachedSecret = process.env.JWT_SECRET;
+    cachedKey = crypto.createSecretKey(Buffer.from(cachedSecret, "utf8"));
+  }
+  return cachedKey;
+};
+const verifyAccessToken = token => jwt.verify(token, jwtKey(), { algorithms: ["HS256"] });
+
 const signAccessToken = (user, sessionId) => jwt.sign(
   { id: String(user._id), isAdmin: Boolean(user.isAdmin), sid: sessionId ? String(sessionId) : undefined },
-  process.env.JWT_SECRET,
-  { expiresIn: ACCESS_TTL_SECONDS }
+  jwtKey(),
+  { expiresIn: ACCESS_TTL_SECONDS, algorithm: "HS256" }
 );
 
 const wantsBearer = req => String(req.get("X-Auth-Mode") || "").toLowerCase() === "bearer";
@@ -143,6 +157,7 @@ const listSessions = userId => Session.find({ user: userId, revokedAt: null, exp
 
 module.exports = {
   ACCESS_COOKIE,
+  verifyAccessToken,
   REFRESH_COOKIE,
   startSession,
   refreshSession,

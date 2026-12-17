@@ -3,11 +3,15 @@ const Interaction = require("../models/Interaction");
 const User = require("../models/User");
 const activity = require("../services/activityBuffer");
 const { getRecommendations, invalidateRecommendations } = require("../services/recommendationService");
+const { isBusy } = require("../middleware/loadShedder");
 
 const recommendations = async (req, res) => {
   try {
     const mode = req.query.mode === "trending" ? "trending" : "personalized";
-    const result = await getRecommendations(req.user.id, { mode, limit: req.query.limit });
+    // Brownout: when the server is close to saturation, readers without a
+    // cached personal list get the shared trending list (cheap) instead of a
+    // fresh ranking (CPU-heavy). Cached personal lists are still served.
+    const result = await getRecommendations(req.user.id, { mode, limit: req.query.limit, degraded: mode === "personalized" && isBusy() });
     // No browser caching: the server caches the list, and every response
     // needs a fresh requestId and must reflect just-saved preferences.
     res.setHeader("Cache-Control", "no-store");

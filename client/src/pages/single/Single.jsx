@@ -75,7 +75,7 @@ export default function Single() {
   const handleMarkRead = async () => {
     if (isMarkedRead) return;
     try {
-      await API.put(`/reading/${bookId}`, { chapterIndex: Math.max(0, (book?.chapters?.length || 1) - 1), scrollPercent: 100, completed: true });
+      await API.put(`/reading/${bookId}`, { chapterIndex: Math.max(0, (book?.chapters?.length || 1) - 1), scrollPercent: 100, completed: true, tzOffset: new Date().getTimezoneOffset() });
       setIsMarkedRead(true);
       alert("Book marked as read! Your reading stats have been updated.");
     } catch (err) {

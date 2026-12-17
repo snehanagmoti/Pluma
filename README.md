@@ -104,7 +104,11 @@ The Python service's base dependencies are in `ml_service/requirements.txt`; Kaf
 
 ## Deployment
 
-See [DEPLOYMENT.md](DEPLOYMENT.md). Production runs as a single Docker image (API + web client on one origin) on Render, with MongoDB Atlas and Redis. `render.yaml` describes the infrastructure.
+See [DEPLOYMENT.md](DEPLOYMENT.md). Pluma runs as one Docker image (API + web client on one origin) entirely on free tiers that need no credit card, all described as code:
+
+- **Terraform** (`infra/terraform/`) creates the Render web service and Key Value cache, a MongoDB Atlas M0 cluster with a least-privilege database user, and Grafana Cloud monitoring: a metrics scrape job, uptime probes from three regions, a dashboard and email alerts on errors, latency and shedding.
+- **GitHub Actions** builds the image once into GHCR, migrates the database with that exact image, deploys it to Render, smoke-tests the live site and rolls back automatically if the smoke test fails. A cron workflow triggers chapter releases and recommender training through an authenticated internal endpoint, and a manual workflow runs the reader simulation against the live site.
+- **CI** runs the tests, builds and boots the production image, runs a short k6 reader simulation against it, and validates the Terraform.
 
 ## Authentication
 
@@ -139,6 +143,22 @@ npm run seed:scale -- --reset                                   # remove only se
 
 Single API process on a laptop with that dataset (20k users, 100k books, ~1.4M activity rows), 50 concurrent connections of mixed traffic: about 140 requests/second, p99 under 0.8 s, zero errors. Book listings alone sustain about 670 requests/second. Scale further by running more API instances behind a load balancer with Redis enabled, so rate limits and recommendation caches are shared.
 
+### Reader simulation and overload protection
+
+`loadtest/reader-simulation.js` (k6) replays whole reader sessions: home feed, impressions, opening a book, reading chapters with progress saves, saving, liking, catalog browsing, notifications and reading stats. Results on one laptop (one API process, MongoDB and k6 on the same machine, 20k seeded readers and 100k books):
+
+| Readers at once | Requests/s | Failed | Turned away and retried | p95 feed / chapter / progress save |
+|---|---|---|---|---|
+| 400 | 90 | 0% | 4% | 0.45 s / 0.46 s / 0.78 s |
+| 1,000 | 206 | 0% | 52% | 0.73 s / 1.7 s / 3.2 s |
+
+The first 1,000-reader run, before these changes, failed 22% of requests: the process stopped answering and its database driver dropped the connection pool. Two changes fixed that:
+
+- **Load shedding with a brownout** (`backend/src/middleware/loadShedder.js`): when event-loop delay or requests in flight near their limits, feeds are served from one shared trending list; past the limits, requests get an instant `503` with `Retry-After` instead of a timeout. Sign-in, health checks and metrics are never shed. The shed rate is a Prometheus metric with its own alert.
+- **CPU profiling under load** found what was blocking the event loop: validating and hydrating activity-log batches (now raw inserts in chunks), decoding whole like-arrays for catalog cards (now a like count), module resolution repeated on every logged impression, re-parsing the JWT secret on every request (now a cached HS256 key), and explaining every recommendation candidate instead of only the ones that can reach the shelf.
+
+So one process comfortably serves about 400 concurrent readers; at 1,000 it stays correct but turns half the requests away for a retry. More readers need more instances: Render instances behind its load balancer, or `npm run start:cluster` (one worker per core, Redis required) on a single larger machine.
+
 ## Recommender: training and evaluation
 
 The item-item model is retrained by a background job every `REC_TRAIN_EVERY_HOURS` (default 6), or on demand:
@@ -160,6 +180,14 @@ Offline evaluation on the seeded dataset (400 readers, newest shelved book held 
 | Personalised with item-item model (treatment) | 31.8% | 0.127 |
 
 Under load (50 connections, one API process, unique readers), personalised recommendations serve about 87 requests/second with p99 under 0.9 s.
+
+## Writer and reader features
+
+- **Scheduled chapters.** Authors set a release time per chapter. Until then readers don't see it (book outline, chapter API and cache). A sweeper job runs every minute, claims each due chapter atomically so several workers never double-notify, and notifies the author's followers and readers who saved the book in batches of 5,000.
+- **Writer analytics** (`GET /api/books/:id/analytics`, author only). Readers, completion rate, reach and drop-off per chapter, 30 days of views, and the audience's favourite genres. Index-backed queries, cached for 5 minutes per book.
+- **Reading goals and streaks** (`GET /api/reading/stats/summary`, `PUT /api/reading/stats/goal`). Streak days use the reader's own time zone and cost at most one write per reader per day. Badges and the year-in-books recap are computed from finished books.
+- **Chapter history.** One revision per chapter every 10 minutes while writing, plus one before each restore; the newest 50 are kept.
+- **EPUB export** (`GET /api/books/:id/export.epub`, author only). Streamed one chapter at a time, so memory stays flat for very long books; editor HTML is cleaned into well-formed XHTML.
 
 ## Database migrations
 

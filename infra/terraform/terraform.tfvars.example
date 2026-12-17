@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. No value here is secret
+# except the Grafana tokens; those can instead be exported as TF_VAR_* vars.
+render_owner_id = "tea-xxxxxxxxxxxxxxxxxxxx"
+atlas_org_id    = "000000000000000000000000"
+
+grafana_url               = "https://your-stack.grafana.net"
+grafana_stack_id          = "000000"
+grafana_connections_url   = "https://connections-api-prod-ap-south-1.grafana.net"
+grafana_sm_url            = "https://synthetic-monitoring-api-ap-south-1.grafana.net"
+alert_email               = "you@example.com"
+# grafana_auth, grafana_connections_token, grafana_sm_token: export as
+# TF_VAR_grafana_auth=... etc. so they never touch disk.
