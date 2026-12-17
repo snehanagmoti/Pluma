@@ -1,0 +1,50 @@
+.betaInvite { display: grid; grid-template-columns: minmax(160px, 1fr) 2fr auto; gap: 10px; }
+.betaInvite input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-light); background: var(--bg-primary); color: var(--text-primary); font: inherit; }
+.betaInvite button, .betaActions button, .betaMore, .betaFeedbackPanel .betaSend { padding: 10px 16px; border: 0; border-radius: 10px; background: var(--accent-pink); color: #fff; font-weight: 600; cursor: pointer; }
+.betaInvite button:disabled { opacity: .5; cursor: not-allowed; }
+.betaReaders, .betaComments, .betaHeat, .betaInviteList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.betaReaders li { display: grid; grid-template-columns: minmax(110px, 1fr) auto 2fr minmax(150px, auto) auto; gap: 12px; align-items: center; font-size: 14px; color: var(--text-primary); }
+.betaStatus { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--border-light); color: var(--text-secondary); }
+.betaStatus-accepted { background: color-mix(in srgb, var(--accent-pink) 18%, transparent); color: var(--accent-pink); }
+.betaIconButton { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 6px; }
+.betaHeat li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 2fr minmax(110px, auto); gap: 12px; align-items: center; font-size: 14px; }
+.betaStack { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--border-light); }
+.betaSeg-hooked { background: #e85d2a; } .betaSeg-loved { background: #d63a7a; } .betaSeg-confused { background: #d9a520; } .betaSeg-bored { background: #7d8790; }
+.betaLegend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--text-secondary); }
+.betaLegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.betaCommentsHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.betaCommentsHead select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-light); background: var(--bg-primary); color: var(--text-primary); }
+.betaComments li { border: 1px solid var(--border-light); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; color: var(--text-primary); }
+.betaComments li p { margin: 0; white-space: pre-wrap; }
+.betaComments blockquote, .betaNote { margin: 0; padding: 6px 12px; border-left: 3px solid var(--accent-pink); color: var(--text-secondary); font-family: var(--font-reading); font-style: italic; }
+.betaResolved { opacity: .6; }
+.betaCommentMeta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--text-secondary); }
+.betaCommentMeta strong { color: var(--text-primary); }
+.betaCommentMeta time { margin-left: auto; }
+.betaReactionTag { padding: 2px 8px; border-radius: 999px; background: var(--border-light); }
+.betaResolve { align-self: flex-start; display: flex; align-items: center; gap: 6px; border: 1px solid var(--border-light); background: none; color: var(--text-secondary); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+.betaMore { align-self: center; }
+.betaInviteList li { flex-direction: row; gap: 18px; align-items: flex-start; }
+.betaInviteList h2 { margin: 0 0 4px; }
+.betaActions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.betaActions .betaSecondary { background: none; color: var(--text-secondary); border: 1px solid var(--border-light); }
+
+/* Feedback panel inside the reader */
+.betaFeedbackPanel { margin: 40px 0 8px; padding: 18px; border: 1px dashed color-mix(in srgb, currentColor 30%, transparent); border-radius: 16px; display: flex; flex-direction: column; gap: 10px; font-family: system-ui, sans-serif; font-size: 15px; }
+.betaFeedbackPanel h2 { margin: 0; font-size: 16px; }
+.betaFeedbackPanel p { margin: 0; font-size: 13px; opacity: .75; }
+.betaReactions { display: flex; flex-wrap: wrap; gap: 8px; }
+.betaReactions button { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: none; color: inherit; border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+.betaReactions button[aria-pressed="true"] { background: var(--accent-pink); border-color: var(--accent-pink); color: #fff; }
+.betaFeedbackPanel textarea { min-height: 80px; resize: vertical; border-radius: 10px; padding: 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: transparent; color: inherit; font: inherit; }
+.betaQuote { display: flex; gap: 8px; align-items: flex-start; font-style: italic; opacity: .85; }
+.betaQuote button { border: 0; background: none; color: inherit; cursor: pointer; }
+.betaFeedbackPanel .betaSend { align-self: flex-start; }
+.betaFeedbackPanel .betaSend:disabled { opacity: .5; }
+@media (max-width: 760px) {
+  .betaInvite { grid-template-columns: 1fr; }
+  .betaReaders li { grid-template-columns: 1fr auto auto; }
+  .betaReaders li .analyticsBar, .betaReaders li .analyticsValue { grid-column: 1 / -1; text-align: left; }
+  .betaHeat li { grid-template-columns: 1fr; gap: 4px; }
+}
+.betaCover { width: 90px; flex-shrink: 0; aspect-ratio: 2 / 3; }

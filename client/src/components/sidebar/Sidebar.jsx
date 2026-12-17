@@ -1,7 +1,7 @@
 import React from "react";
 import "./Sidebar.css";
 import { MdGroup, MdBookmark, MdForum, MdLibraryBooks } from "react-icons/md";
-import { FaBookOpen, FaFeatherAlt, FaEnvelope, FaBell } from "react-icons/fa";
+import { FaBookOpen, FaFeatherAlt, FaEnvelope, FaBell, FaUserFriends } from "react-icons/fa";
 import { HiHome } from "react-icons/hi";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 
@@ -84,6 +84,16 @@ export default function Sidebar() {
           >
             <FaBell className="sidebarIcon" />
             <span className="sidebarListItemText">Notifications</span>
+          </li>
+          <li
+            className={`sidebarListItem ${isActive('/beta') ? 'active' : ''}`}
+            onClick={() => navigate("/beta")}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); navigate("/beta"); } }}
+            role="link"
+            tabIndex={0}
+          >
+            <FaUserFriends className="sidebarIcon" />
+            <span className="sidebarListItemText">Beta reads</span>
           </li>
           <li
             className={`sidebarListItem ${isActive('/bookmarks') ? 'active' : ''}`}

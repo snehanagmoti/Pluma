@@ -5,6 +5,7 @@ import API from "../../config/axios";
 import SafeRichText from "../../components/safeRichText/SafeRichText";
 import useChapterText from "../../hooks/useChapterText";
 import "./Reader.css";
+import BetaFeedbackPanel from "../beta/BetaFeedbackPanel";
 
 export default function Reader() {
   const { bookId } = useParams();
@@ -135,6 +136,7 @@ export default function Reader() {
           : chapterText.error
             ? <p className="readerEmpty">{chapterText.error}</p>
             : chapter && chapterText.content ? <SafeRichText html={chapterText.content} className="readerText" /> : <p className="readerEmpty">This chapter is still waiting to be written.</p>}
+        {book.viewerRole === "beta" && chapter?._id && <BetaFeedbackPanel bookId={bookId} chapterId={chapter._id} containerRef={contentRef} />}
         <nav className="readerChapterNav">
           <button disabled={chapterIndex === 0} onClick={() => openChapter(chapterIndex - 1)}><FaChevronLeft /> Previous</button>
           <button disabled={chapterIndex >= (book.chapters?.length || 1) - 1} onClick={() => openChapter(chapterIndex + 1)}>Next <FaChevronRight /></button>

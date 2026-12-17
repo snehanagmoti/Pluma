@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaBookOpen, FaPlus, FaPen, FaTrash, FaColumns, FaChartBar, FaDownload } from "react-icons/fa";
+import { FaBookOpen, FaPlus, FaPen, FaTrash, FaColumns, FaChartBar, FaDownload, FaUserFriends } from "react-icons/fa";
 import Topbar from "../../components/topbar/Topbar";
 import Sidebar from "../../components/sidebar/Sidebar";
 import API from "../../config/axios";
@@ -94,6 +94,7 @@ export default function Projects() {
                   <button onClick={() => navigate(`/write/${project._id}`)}><FaPen /> Write</button>
                   <button onClick={() => navigate(`/planning/${project._id}`)}><FaColumns /> Plan</button>
                   <button onClick={() => navigate(`/analytics/${project._id}`)} aria-label={`Analytics for ${project.title || "Untitled story"}`}><FaChartBar /> Stats</button>
+                  <button onClick={() => navigate(`/beta/${project._id}`)} aria-label={`Beta readers for ${project.title || "Untitled story"}`}><FaUserFriends /> Beta</button>
                   {["epub", "pdf"].map(format => (
                     <button key={format} onClick={() => exportBook(project, format)} disabled={exporting === `${project._id}:${format}`} aria-label={`Download ${project.title || "Untitled story"} as ${format.toUpperCase()}`}>
                       <FaDownload /> {exporting === `${project._id}:${format}` ? "…" : format.toUpperCase()}

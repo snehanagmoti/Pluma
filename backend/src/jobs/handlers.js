@@ -27,8 +27,8 @@ const fanOutNotifications = async ({ recipients = [], actor = null, type, text, 
 const purgeUserData = async ({ userId }) => {
   if (!mongoose.isValidObjectId(userId)) throw new Error("purgeUserData: invalid userId");
   const models = name => require(`../models/${name}`);
-  const [Book, Conversation, Message, Notification, SocialPost, Group, LibraryItem, ReadingProgress, Interaction, User] =
-    ["Book", "Conversation", "Message", "Notification", "SocialPost", "Group", "LibraryItem", "ReadingProgress", "Interaction", "User"].map(models);
+  const [Book, Conversation, Message, Notification, SocialPost, Group, LibraryItem, ReadingProgress, Interaction, User, BetaReader, BetaComment] =
+    ["Book", "Conversation", "Message", "Notification", "SocialPost", "Group", "LibraryItem", "ReadingProgress", "Interaction", "User", "BetaReader", "BetaComment"].map(models);
   const { deleteChaptersForBooks } = require("../services/chapterService");
 
   const books = await Book.find({ userId }).select("_id").lean();
@@ -50,6 +50,8 @@ const purgeUserData = async ({ userId }) => {
     LibraryItem.deleteMany({ user: userId }),
     ReadingProgress.deleteMany({ user: userId }),
     Interaction.deleteMany({ user: userId }),
+    BetaReader.deleteMany({ $or: [{ reader: userId }, { book: { $in: books.map(book => book._id) } }] }),
+    BetaComment.deleteMany({ $or: [{ user: userId }, { book: { $in: books.map(book => book._id) } }] }),
     User.updateMany({ $or: [{ followers: userId }, { followings: userId }] }, { $pull: { followers: userId, followings: userId } }),
   ]);
   await Group.deleteMany({ admin: userId, members: { $size: 0 } });

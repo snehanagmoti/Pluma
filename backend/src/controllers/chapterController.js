@@ -22,7 +22,8 @@ const dropBookCache = async bookId => {
 
 // Loads the book with only the fields needed for access checks.
 const loadBook = bookId => Book.findById(bookId).select("userId privacy status chapterCount").lean();
-const canRead = (book, user) => book.privacy === "public" || book.userId === user.id;
+const { canRead: canReadBook, isBetaReader } = require("../services/bookAccess");
+const canRead = (book, user) => canReadBook(book, user.id);
 
 const withOwnedBook = handler => async (req, res) => {
   try {
@@ -49,10 +50,11 @@ const listChapters = async (req, res) => {
   try {
     const book = await loadBook(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
-    if (!canRead(book, req.user)) return res.status(403).json({ message: "This book is private" });
+    if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
     const wantsContent = ["1", "true"].includes(String(req.query.content));
     if (wantsContent && book.userId !== req.user.id) return res.status(403).json({ message: "Only the author can load every chapter at once" });
-    const chapters = wantsContent ? await getFullChapters(book._id) : await getOutline(book._id);
+    const fullManuscript = book.userId === req.user.id || await isBetaReader(book._id, req.user.id);
+    const chapters = wantsContent ? await getFullChapters(book._id) : await getOutline(book._id, { includeScheduled: fullManuscript });
     res.status(200).json({ chapters });
   } catch (err) {
     logger.error({ err }, "List chapters failed");
@@ -65,9 +67,10 @@ const getChapter = async (req, res) => {
   try {
     const book = await loadBook(req.params.id);
     if (!book) return res.status(404).json({ message: "Book not found" });
-    if (!canRead(book, req.user)) return res.status(403).json({ message: "This book is private" });
+    if (!(await canRead(book, req.user))) return res.status(403).json({ message: "This book is private" });
     const chapter = await Chapter.findOne({ _id: req.params.chapterId, book: book._id }).lean();
-    const hidden = chapter?.releaseAt && chapter.releaseAt > new Date() && book.userId !== req.user.id;
+    const scheduled = chapter?.releaseAt && chapter.releaseAt > new Date();
+    const hidden = scheduled && book.userId !== req.user.id && !(await isBetaReader(book._id, req.user.id));
     if (!chapter || hidden) return res.status(404).json({ message: "Chapter not found" });
     res.set("Cache-Control", "private, max-age=0, must-revalidate");
     res.status(200).json(chapter);

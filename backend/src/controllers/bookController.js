@@ -5,6 +5,7 @@ const mongoose = require("mongoose");
 const redisClient = require("../config/redis");
 const { emitEvent } = require("../config/kafka");
 const { createNotification } = require("../utils/notifications");
+const { isBetaReader } = require("../services/bookAccess");
 const Interaction = require("../models/Interaction");
 const Chapter = require("../models/Chapter");
 const activity = require("../services/activityBuffer");
@@ -226,28 +227,29 @@ const getBook = async (req, res) => {
       const cachedBook = cached ? JSON.parse(cached) : null;
       // The cached copy is the readers' view (released chapters only); the
       // author always gets a fresh copy that includes scheduled chapters.
-      if (cachedBook && cachedBook.userId !== req.user.id) {
-        if (cachedBook.privacy === "private" && cachedBook.userId !== req.user.id) {
-          return res.status(403).json({ message: "This book is private" });
-        }
+      // Private books (seen only by beta readers) are never cached.
+      if (cachedBook && cachedBook.userId !== req.user.id && cachedBook.privacy === "public") {
         // Increment views in background, but return fast
         activity.recordView(req.params.id);
         activity.recordInteraction({ user: req.user.id, canonicalId: `pluma:${req.params.id}`, event: "view", context: "book-detail" });
         emitEvent("book.viewed", { bookId: req.params.id, userId: req.user ? req.user.id : null });
-        return res.status(200).json(cachedBook);
+        const viewerRole = (await isBetaReader(req.params.id, req.user.id)) ? "beta" : "reader";
+        return res.status(200).json({ ...cachedBook, viewerRole });
       }
     }
 
     const book = await Book.findById(req.params.id).select("-chapters").lean();
     if (!book) return res.status(404).json({ message: "Book not found" });
-    if (book.privacy === "private" && book.userId !== req.user.id) {
+    const isAuthor = book.userId === req.user.id;
+    const isBeta = !isAuthor && await isBetaReader(book._id, req.user.id);
+    if (book.privacy === "private" && !isAuthor && !isBeta) {
       return res.status(403).json({ message: "This book is private" });
     }
 
     // The book response carries the chapter outline only; chapter text is
     // fetched one chapter at a time from /books/:id/chapters/:chapterId.
-    const isAuthor = book.userId === req.user.id;
-    if (book.privacy === "public" || isAuthor) book.chapters = await getOutline(book._id, { includeScheduled: isAuthor });
+    // Authors and beta readers see the whole manuscript, scheduled chapters too.
+    book.chapters = await getOutline(book._id, { includeScheduled: isAuthor || isBeta });
 
     // Increment views
     activity.recordView(req.params.id);
@@ -256,8 +258,9 @@ const getBook = async (req, res) => {
     // Emit Kafka Event
     emitEvent("book.viewed", { bookId: book._id, userId: req.user ? req.user.id : null });
 
-    if (!isAuthor) cacheSet(cacheKey, book);
+    if (!isAuthor && !isBeta && book.privacy === "public") cacheSet(cacheKey, book);
 
+    book.viewerRole = isAuthor ? "author" : isBeta ? "beta" : "reader";
     res.status(200).json(book);
   } catch (err) {
     res.status(500).json({ message: "Failed to fetch book" });
@@ -300,7 +303,11 @@ const deleteBook = async (req, res) => {
     }
 
     await Book.findByIdAndDelete(req.params.id);
-    await deleteChaptersForBooks([req.params.id]);
+    await Promise.all([
+      deleteChaptersForBooks([req.params.id]),
+      require("../models/BetaReader").deleteMany({ book: req.params.id }),
+      require("../models/BetaComment").deleteMany({ book: req.params.id }),
+    ]);
 
     if (redisClient.status === "ready") {
       await redisClient.del(`book:${req.params.id}`);

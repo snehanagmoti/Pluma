@@ -48,6 +48,16 @@ router.get("/:id/canvas", verifyToken, getStoryCanvas);
 router.put("/:id/canvas", verifyToken, updateStoryCanvas);
 // Chapters (one document each; see models/Chapter.js)
 router.get("/:id/analytics", verifyToken, getBookAnalytics);
+const beta = require("../controllers/betaController");
+const betaFeedbackLimit = createRateLimiter(30, 60, { name: "beta-feedback" });
+router.get("/:id/beta/readers", verifyToken, beta.listReaders);
+router.post("/:id/beta/readers", verifyToken, createRateLimiter(30, 60, { name: "beta-invite" }), beta.inviteReader);
+router.delete("/:id/beta/readers/:userId", verifyToken, beta.removeReader);
+router.get("/:id/beta/comments", verifyToken, beta.listComments);
+router.post("/:id/beta/comments", verifyToken, betaFeedbackLimit, beta.addComment);
+router.patch("/:id/beta/comments/:commentId", verifyToken, beta.updateComment);
+router.get("/:id/beta/summary", verifyToken, beta.summary);
+
 const exportLimit = createRateLimiter(10, 60, { name: "book-export" });
 router.get("/:id/export.epub", verifyToken, exportLimit, exportEpub);
 router.get("/:id/export.pdf", verifyToken, exportLimit, exportPdf);
