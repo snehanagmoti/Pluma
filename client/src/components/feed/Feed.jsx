@@ -3,6 +3,7 @@ import "./Feed.css";
 import BookCard from "../bookCard/BookCard";
 import API from "../../config/axios";
 import { FaFire, FaClockRotateLeft, FaWandMagicSparkles } from "react-icons/fa6";
+import GenrePicker from "./GenrePicker";
 
 const FALLBACK_GENRES = [
   { name: "Fantasy" }, { name: "Romance" }, { name: "Sci-Fi" },
@@ -16,6 +17,8 @@ export default function Feed({ query }) {
   const [activeGenre, setActiveGenre] = useState("all");
   const [activeTab, setActiveTab] = useState("foryou");
   const [loading, setLoading] = useState(true);
+  const [recMeta, setRecMeta] = useState(null); // { requestId, variant, strategy } of the served list
+  const [reloadKey, setReloadKey] = useState(0);
   const user = JSON.parse(localStorage.getItem("user"));
 
   useEffect(() => {
@@ -23,12 +26,17 @@ export default function Feed({ query }) {
       setLoading(true);
       try {
         let fetchedBooks = [];
-        if (activeTab === "foryou") {
-          const response = await API.get("/recommendations?mode=personalized&limit=32");
+        let meta = null;
+        if (activeTab === "foryou" || activeTab === "trending") {
+          const mode = activeTab === "foryou" ? "personalized" : "trending";
+          const response = await API.get(`/recommendations?mode=${mode}&limit=32`);
           fetchedBooks = response.data.books || [];
-        } else if (activeTab === 'trending') {
-          const response = await API.get("/recommendations?mode=trending&limit=32");
-          fetchedBooks = response.data.books || [];
+          meta = { requestId: response.data.requestId, variant: response.data.variant, strategy: response.data.strategy };
+          // Log what was shown, once per served list, so click-through can be
+          // compared between recommender variants.
+          if (fetchedBooks.length && meta.variant) {
+            API.post("/recommendations/impressions", { requestId: meta.requestId, variant: meta.variant, items: fetchedBooks.map(book => book.canonicalId).filter(Boolean) }).catch(() => undefined);
+          }
         } else {
           const [community, catalog] = await Promise.all([API.get("/books/all?limit=24"), API.get("/catalog/featured")]);
           fetchedBooks = [...(community.data || []), ...(catalog.data.books || []).slice(0, 8)];
@@ -36,6 +44,7 @@ export default function Feed({ query }) {
         const genreNames = [...new Set(fetchedBooks.flatMap(book => book.genres || []).map(value => String(value).toLowerCase()))].slice(0, 12);
         setGenres(genreNames.length ? genreNames.map(name => ({ name })) : FALLBACK_GENRES);
         setBooks(fetchedBooks);
+        setRecMeta(meta);
       } catch (err) {
         console.error("Feed error:", err);
         setBooks([]);
@@ -44,7 +53,7 @@ export default function Feed({ query }) {
     };
 
     fetchFeedData();
-  }, [activeTab]); // Fetch when tab changes
+  }, [activeTab, reloadKey]); // Fetch when the tab changes or preferences are saved
 
   // Filter books based on search query, genre, and active tab
   const filteredBooks = books.filter(book => {
@@ -121,6 +130,10 @@ export default function Feed({ query }) {
           </div>
         </div>
 
+        {activeTab === "foryou" && !loading && recMeta?.strategy === "quality-trending-exploration" && (
+          <GenrePicker onSaved={() => setReloadKey(key => key + 1)} />
+        )}
+
         {/* Content Grid */}
         <div className="feedContent">
           {loading ? (
@@ -136,7 +149,7 @@ export default function Feed({ query }) {
           ) : filteredBooks.length > 0 ? (
             filteredBooks.map((book, i) => (
               <div key={book._id} className="feedAnimItem" style={{ animationDelay: `${i * 0.05}s` }}>
-                <BookCard book={book} />
+                <BookCard book={book} context={recMeta?.variant ? `rec:${recMeta.variant}:${i}` : "book-card"} />
               </div>
             ))
           ) : (
