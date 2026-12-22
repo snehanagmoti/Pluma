@@ -18,12 +18,11 @@ data "grafana_synthetic_monitoring_probes" "all" {}
 # Uptime check against the readiness endpoint (database reachable) from
 # three public probe locations.
 resource "grafana_synthetic_monitoring_check" "ready" {
-  job               = "${var.name}-ready"
-  target            = "${render_web_service.web.url}/health/ready"
-  enabled           = true
-  frequency         = 120000
-  timeout           = 10000
-  alert_sensitivity = "medium"
+  job       = "${var.name}-ready"
+  target    = "${render_web_service.web.url}/health/ready"
+  enabled   = true
+  frequency = 120000
+  timeout   = 10000
   probes = [
     for name in ["Singapore", "Mumbai", "Frankfurt"] :
     data.grafana_synthetic_monitoring_probes.all.probes[name]
@@ -36,9 +35,22 @@ resource "grafana_synthetic_monitoring_check" "ready" {
       method                          = "GET"
       valid_status_codes              = [200]
       fail_if_not_ssl                 = true
-      fail_if_body_not_matches_regexp = ["\"status\":\"ok\""]
+      fail_if_body_not_matches_regexp = ["\"status\":\"ready\""]
     }
   }
+}
+
+# Grafana Cloud no longer accepts `alert_sensitivity` on new checks, so the
+# alert is attached separately. The three probes run 15 checks in 10 minutes;
+# 5 failures means the site is down or failing for a sustained period.
+resource "grafana_synthetic_monitoring_check_alerts" "ready" {
+  check_id = grafana_synthetic_monitoring_check.ready.id
+  alerts = [{
+    name        = "ProbeFailedExecutionsTooHigh"
+    threshold   = 5
+    period      = "10m"
+    runbook_url = ""
+  }]
 }
 
 resource "grafana_folder" "pluma" {

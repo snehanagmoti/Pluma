@@ -121,7 +121,7 @@ jobs:
         run: |
           set -e
           for i in $(seq 1 20); do curl -fs "$URL/health/ready" && break; sleep 6; done
-          curl -fs "$URL/health/ready" | grep -q '"status":"ok"'
+          curl -fs "$URL/health/ready" | grep -q '"status":"ready"'
           curl -fsI "$URL/login" | grep -qi "content-security-policy"
           curl -fs "$URL/login" | grep -q '<div id="root">'
           code=$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/recommendations")
