@@ -20,6 +20,9 @@ const redisClient = require("../config/redis");
 const { ACCESS_COOKIE } = require("../services/sessionService");
 const { isAllowedOrigin } = require("../config/origins");
 const Conversation = require("../models/Conversation");
+// Loaded with this module, not on first connection: a late require would
+// build a second Redis client (its own module copy) that nobody closes.
+const collab = require("./collab");
 
 const TYPING_INTERVAL_MS = 2000;
 let io = null;
@@ -101,7 +104,7 @@ const createServer = (httpServer, { allowedOrigins = [] } = {}) => {
       socket.on("disconnect", () => clearTimeout(timer));
     }
 
-    require("./collab").register(server, socket);
+    collab.register(server, socket);
 
     socket.on("typing", async payload => {
       const conversationId = String(payload?.conversationId || "");
