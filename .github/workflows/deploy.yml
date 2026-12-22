@@ -9,7 +9,9 @@ name: Deploy
 #   vars.PUBLIC_URL          from `terraform output url`
 #   secrets.RENDER_API_KEY   Render API key
 #   secrets.MONGO_URI        from `terraform output -raw mongo_uri`
-# Until RENDER_SERVICE_ID is set the workflow skips itself.
+# The image is built and pushed on every green main commit even before those
+# are set, because the Render service can only be created from an image that
+# already exists. Until RENDER_SERVICE_ID is set, only the deploy job skips.
 
 on:
   workflow_run:
@@ -27,17 +29,14 @@ permissions:
   packages: write
 
 jobs:
-  deploy:
-    name: Build, migrate, deploy, verify
-    if: ${{ vars.RENDER_SERVICE_ID != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+  image:
+    name: Build and push image
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: ${{ vars.PUBLIC_URL }}
+    timeout-minutes: 30
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/pluma
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      RENDER_API: https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,9 +59,31 @@ jobs:
             ${{ env.IMAGE }}:latest
           build-args: |
             VITE_GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
-          labels: org.opencontainers.image.revision=${{ env.SHA }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.SHA }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Migrate, deploy, verify
+    needs: image
+    if: ${{ vars.RENDER_SERVICE_ID != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.PUBLIC_URL }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/pluma
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      RENDER_API: https://api.render.com/v1/services/${{ vars.RENDER_SERVICE_ID }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Same image, same code: migrations and indexes run before any new
       # instance takes traffic (Render's free plan has no pre-deploy hook).

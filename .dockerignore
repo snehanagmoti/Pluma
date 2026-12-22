@@ -12,3 +12,7 @@ backend/tests
 backend/testAI.js
 backend/testTranslation.js
 backend/listModels.js
+infra
+loadtest
+**/*.tfstate*
+**/*.tfvars

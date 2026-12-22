@@ -71,12 +71,17 @@ Free-tier trade-offs, and how they are handled:
    - Grafana: a stack service-account token (`TF_VAR_grafana_auth`), a Cloud
      access policy token with integration management (`TF_VAR_grafana_connections_token`),
      and a Synthetic Monitoring token (`TF_VAR_grafana_sm_token`).
-3. **Create everything:**
+3. **Create everything.** Render can only create the web service from an image
+   that already exists, so first let one green commit on `main` publish
+   `ghcr.io/<you>/pluma` (the *Deploy* workflow's image job does this even
+   before Render is connected), then make that package public: GitHub profile >
+   Packages > `pluma` > Package settings > Change visibility > Public. The
+   image holds only the API code, its packages and the built web client; no
+   `.env` file or key is ever copied in. Then, in PowerShell:
    ```powershell
    cd infra/terraform
    copy terraform.tfvars.example terraform.tfvars   # fill in ids and URLs
-   terraform init
-   terraform apply
+   powershell -ExecutionPolicy Bypass -File .\apply.ps1   # asks for keys at hidden prompts
    ```
 4. **Connect GitHub Actions** (Settings > Secrets and variables > Actions; create
    an environment named `production`):
