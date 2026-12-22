@@ -131,7 +131,6 @@ const createApp = (config = loadEnv()) => {
   app.use("/api/recommendations", recommendationRoute);
   app.use("/api/beta", require("./routes/beta"));
 
-  app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
   app.get("/metrics", metricsHandler(config));
   app.use("/internal", express.json({ limit: "10kb" }), require("./routes/internal"));
   app.get("/health/live", (req, res) => res.status(200).json({ status: "ok" }));
@@ -144,6 +143,8 @@ const createApp = (config = loadEnv()) => {
     const distDir = process.env.CLIENT_DIST_DIR || path.resolve(__dirname, "../../client/dist");
     if (process.env.SERVE_CLIENT !== "false" && mountClient(app, distDir)) logger.info({ distDir }, "Serving web client");
   }
+  // Only reached when no web client is mounted, which owns "/" otherwise.
+  app.get("/", (req, res) => res.json({ status: "ok", message: "Pluma API is running" }));
 
   app.use((req, res) => res.status(404).json({ message: "Route not found" }));
 
