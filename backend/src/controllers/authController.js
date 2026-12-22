@@ -71,7 +71,7 @@ const loginUser = async (req, res) => {
   try {
     const user = await User.findOne({ email }).select("+password");
     if (user && user.authProvider === "google" && !user.password) {
-      return res.status(400).json({ message: "This account uses Google Sign-In. Please use the Google button." });
+      return res.status(400).json({ message: "This account uses Google sign-in. Use the Google button, or set a password in Settings after signing in." });
     }
     const validPassword = await bcrypt.compare(password, user?.password || DUMMY_HASH);
     if (!user || !validPassword) return res.status(401).json({ message: INVALID_LOGIN });
@@ -85,61 +85,86 @@ const loginUser = async (req, res) => {
 };
 
 // GOOGLE AUTH
-const googleAuth = async (req, res) => {
+// Google proves the person owns the email, which a password sign-up never
+// did (there is no email verification). So when a Google sign-in lands on an
+// existing password account for the first time, that password is dropped and
+// its sessions are ended: whoever registered the email first can't keep a
+// way in. The owner can set a new password in Settings.
+const USERNAME_ATTEMPTS = 5;
+const usernameBase = (name, email) =>
+  (String(name || email.split("@")[0]).toLowerCase().replace(/[^a-z0-9_.]/g, "") || "reader").slice(0, 22).padEnd(3, "0");
+
+const verifyGoogleCredential = async credential => {
   try {
-    const { credential } = req.body;
+    const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
+    return ticket.getPayload();
+  } catch {
+    return null;
+  }
+};
 
-    if (!credential) {
-      return res.status(400).json({ message: "Google credential is required" });
+const linkGoogle = async (user, { googleId, picture }) => {
+  const update = { $set: { googleId, authProvider: "google" } };
+  if (!user.avatar && picture) update.$set.avatar = picture;
+  if (user.password) update.$unset = { password: 1 };
+  // Only link if nobody linked a Google account meanwhile.
+  const linked = await User.findOneAndUpdate({ _id: user._id, googleId: { $exists: false } }, update, { new: true });
+  if (linked && user.password) await sessions.revokeAllSessions(String(user._id), { reason: "google-link" });
+  return linked;
+};
+
+const createGoogleUser = async ({ googleId, email, name, picture }) => {
+  const base = usernameBase(name, email);
+  for (let attempt = 0; attempt < USERNAME_ATTEMPTS; attempt += 1) {
+    const username = attempt === 0 ? base : `${base}${crypto.randomInt(1000, 99999999)}`;
+    try {
+      return await User.create({ username, email, googleId, authProvider: "google", avatar: picture, profilePicture: picture });
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      const field = Object.keys(err.keyPattern || err.keyValue || {})[0];
+      // Same person signing in twice at once, or the email registered meanwhile.
+      if (field !== "username") return null;
     }
+  }
+  throw new Error("Couldn't find a free username");
+};
 
-    // Verify the Google token
-    const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-
-    const payload = ticket.getPayload();
+const googleAuth = async (req, res) => {
+  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ message: "Google sign-in isn't set up on this server." });
+  const credential = typeof req.body?.credential === "string" ? req.body.credential : "";
+  if (!credential || credential.length > 4096) return res.status(400).json({ message: "Google credential is required" });
+  try {
+    const payload = await verifyGoogleCredential(credential);
+    if (!payload) return res.status(401).json({ message: "Google sign-in failed. Please try again." });
     const { sub: googleId, name, picture } = payload;
     const email = String(payload.email || "").toLowerCase();
     if (!email || payload.email_verified !== true) {
       return res.status(401).json({ message: "Your Google email address must be verified." });
     }
 
-    // Check if user already exists
-    let user = await User.findOne({ $or: [{ googleId }, { email }] }).select("+googleId");
-
-    if (user) {
-      // Update Google info if needed
-      if (!user.googleId) {
-        user.googleId = googleId;
-        user.authProvider = "google";
-        if (!user.avatar) user.avatar = picture;
-        await user.save();
+    let user = null;
+    let created = false;
+    for (let attempt = 0; attempt < 3 && !user; attempt += 1) {
+      const existing = await User.findOne({ $or: [{ googleId }, { email }] }).select("+googleId +password");
+      if (existing?.googleId) {
+        // The email may belong to another account linked to a different
+        // Google account; never cross over.
+        if (existing.googleId !== googleId) return res.status(409).json({ message: "This email is linked to a different Google account." });
+        user = existing;
+      } else if (existing) {
+        user = await linkGoogle(existing, { googleId, picture });
+      } else {
+        user = await createGoogleUser({ googleId, email, name, picture });
+        created = Boolean(user);
       }
-    } else {
-      // Create new user
-      // Generate unique username from name
-      const base = (String(name || email.split("@")[0]).toLowerCase().replace(/[^a-z0-9_.]/g, "") || "reader").slice(0, 22).padEnd(3, "0");
-      let username = base;
-      if (await User.exists({ username })) username = `${base}${crypto.randomInt(1000, 99999999)}`;
-
-      user = new User({
-        username,
-        email,
-        googleId,
-        authProvider: "google",
-        avatar: picture,
-        profilePicture: picture,
-      });
-      await user.save();
     }
+    if (!user) return res.status(409).json({ message: "Please try signing in again." });
 
     const extras = await sessions.startSession(req, res, user);
-    res.status(200).json({ ...sanitizeUser(user.toObject ? user.toObject() : user), ...extras });
+    return res.status(created ? 201 : 200).json({ ...sanitizeUser(user.toObject ? user.toObject() : user), ...extras, created });
   } catch (err) {
     logger.error({ err }, "Google auth error");
-    res.status(500).json({ message: "Google authentication failed. Please try again." });
+    return res.status(500).json({ message: "Google authentication failed. Please try again." });
   }
 };
 

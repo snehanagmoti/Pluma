@@ -89,7 +89,27 @@ Free-tier trade-offs, and how they are handled:
      `PUBLIC_URL` (`terraform output url`), optionally `GOOGLE_CLIENT_ID`.
    - Secrets: `RENDER_API_KEY`, `MONGO_URI` (`terraform output -raw mongo_uri`),
      `JOBS_TRIGGER_TOKEN` (`terraform output -raw jobs_trigger_token`).
-5. **First deploy:** run the *Deploy* workflow once (Actions > Deploy > Run
+5. **Google sign-in (optional, free, no card).** Without it the Google button
+   is hidden and email sign-in works as usual.
+   - In [Google Cloud console](https://console.cloud.google.com/), create a
+     project, open *Google Auth Platform*, and fill in *Branding* (app name,
+     support email). Under *Audience* choose *External* and publish the app;
+     Pluma only asks for name, email and picture, so Google doesn't review it.
+   - *Clients* > *Create client* > *Web application*. Under *Authorized
+     JavaScript origins* add your public URL (`terraform output url`, no path)
+     and `http://localhost:3000` for local runs. No redirect URI or client
+     secret is needed: the browser gets a signed ID token and the API checks it.
+   - Copy the client ID (it ends in `.apps.googleusercontent.com`; it is not
+     a secret). Put it in `terraform.tfvars` as `google_client_id`, run
+     `terraform apply`, and add it as the `GOOGLE_CLIENT_ID` Actions variable,
+     then redeploy. Locally, set `GOOGLE_CLIENT_ID` in `backend/.env` and
+     `VITE_GOOGLE_CLIENT_ID` in `client/.env`. New origins can take a few
+     minutes to start working.
+   - If someone signs in with Google using the email of an existing password
+     account, the two are linked. Their old password is then removed and old
+     sessions are ended, since nobody had proved they owned that email. They
+     can set a new password in Settings.
+6. **First deploy:** run the *Deploy* workflow once (Actions > Deploy > Run
    workflow), then make the `pluma` package public under your GitHub profile >
    Packages so Render can pull it.
 
