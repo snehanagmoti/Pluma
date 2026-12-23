@@ -1,10 +1,11 @@
 name: Scheduled jobs
 
-# The free web instance can sleep or restart, so recurring background work
-# is triggered from here instead of in-process timers:
-#   every 10 minutes  release scheduled chapters and notify readers
+# Backup trigger for recurring background work. The API runs these jobs on its
+# own timers (JOBS_RECURRING); this covers the times the free web instance was
+# asleep or restarting:
+#   every 10 minutes  release scheduled chapters, announce club sections
 #   every 6 hours     retrain the item-item recommender
-# GitHub may delay scheduled runs by a few minutes under load.
+# GitHub often starts scheduled runs hours late, so don't rely on this alone.
 
 on:
   schedule:

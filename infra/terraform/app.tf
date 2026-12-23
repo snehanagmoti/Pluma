@@ -55,10 +55,12 @@ resource "render_web_service" "web" {
     REDIS_URL                 = { value = render_keyvalue.cache.connection_info.internal_connection_string }
     JOBS_DURABLE              = { value = "false" }
     JOB_WORKER_INLINE         = { value = "true" }
-    # Recurring jobs (chapter releases, model training) are triggered by the
-    # GitHub Actions scheduler instead of in-process timers, so they run even
-    # if the free instance was asleep.
-    JOBS_RECURRING     = { value = "false" }
+    # Recurring jobs (chapter releases, model training) run on in-process
+    # timers: the uptime check hits the instance every 2 minutes, which keeps
+    # the free plan awake. The GitHub Actions schedule can run hours late, so it
+    # is only the backup. Overlapping runs are safe: each release and
+    # announcement is claimed atomically, and training is idempotent.
+    JOBS_RECURRING     = { value = "true" }
     JOBS_TRIGGER_TOKEN = { value = random_password.jobs.result }
     GOOGLE_CLIENT_ID   = { value = var.google_client_id }
     # 0.1 CPU on the free plan: shed load earlier than on a laptop.
